@@ -1,9 +1,10 @@
 """
 API Request/Response Schemas and Validation
 """
-
 from datetime import datetime
 from enum import Enum
+from typing import Any, Dict, List, Optional, Union
+from fastapi import HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 class TimeRange(str, Enum):
@@ -14,7 +15,7 @@ class TimeRange(str, Enum):
     MONTH = "month"
 
 class SortOrder(str, Enum):
-    """Valid sort orders"""
+    """Valid sort orders for queries"""
     ASC = "asc"
     DESC = "desc"
 
@@ -22,7 +23,6 @@ class QueryExplainRequest(BaseModel):
     """Request schema for query explanation"""
     query: str = Field(..., min_length=1, max_length=10000, description="SQL query to explain")
     database: Optional[str] = Field(None, max_length=64, description="Database name")
-    
     @field_validator('query')
     def validate_query(cls, v):
         if not v.strip():
@@ -40,7 +40,6 @@ class IndexAnalysisRequest(BaseModel):
     table_name: str = Field(..., min_length=1, max_length=64, description="Table name to analyze")
     database_name: Optional[str] = Field(None, max_length=64, description="Database name")
     min_queries: int = Field(100, ge=1, le=10000, description="Minimum query count for analysis")
-    
     @field_validator('table_name')
     def validate_table_name(cls, v):
         if not v.replace('_', '').replace('-', '').isalnum():
@@ -66,7 +65,6 @@ class MonitoringConfigRequest(BaseModel):
     cpu_threshold: float = Field(80.0, ge=0, le=100, description="CPU alert threshold")
     memory_threshold: float = Field(85.0, ge=0, le=100, description="Memory alert threshold")
     disk_threshold: float = Field(90.0, ge=0, le=100, description="Disk alert threshold")
-
 # Response Schemas
 class BaseResponse(BaseModel):
     """Base response schema"""
@@ -127,7 +125,6 @@ class HealthCheckResponse(BaseModel):
     ml_models: Dict[str, Any]
     monitoring: Dict[str, Any]
     recommendations: Dict[str, Any]
-
 # Validation utility functions
 def validate_time_range(hours: int) -> int:
     """Validate time range parameter"""
@@ -161,47 +158,36 @@ def validate_database_name(db_name: Optional[str]) -> Optional[str]:
     """Validate database name parameter"""
     if db_name is None:
         return None
-    
     if not isinstance(db_name, str):
         raise ValueError("Database name must be a string")
-    
     if not db_name.strip():
         raise ValueError("Database name cannot be empty")
-    
     if len(db_name) > 64:
         raise ValueError("Database name cannot exceed 64 characters")
-    
     # Check for valid characters
     if not db_name.replace('_', '').replace('-', '').isalnum():
         raise ValueError("Database name can only contain alphanumeric characters, underscores, and hyphens")
-    
     return db_name
 
 def validate_table_name(table_name: str) -> str:
     """Validate table name parameter"""
     if not isinstance(table_name, str):
         raise ValueError("Table name must be a string")
-    
     if not table_name.strip():
         raise ValueError("Table name cannot be empty")
-    
     if len(table_name) > 64:
         raise ValueError("Table name cannot exceed 64 characters")
-    
     # Check for valid characters
     if not table_name.replace('_', '').replace('-', '').isalnum():
         raise ValueError("Table name can only contain alphanumeric characters, underscores, and hyphens")
-    
     return table_name
 
 def validate_sort_order(sort_order: Optional[str]) -> Optional[str]:
     """Validate sort order parameter"""
     if sort_order is None:
         return None
-    
     if sort_order.lower() not in ['asc', 'desc']:
         raise ValueError("Sort order must be 'asc' or 'desc'")
-    
     return sort_order.lower()
 
 def validate_percentage(value: Union[int, float], param_name: str) -> float:
@@ -210,10 +196,8 @@ def validate_percentage(value: Union[int, float], param_name: str) -> float:
         float_value = float(value)
     except (ValueError, TypeError):
         raise ValueError(f"{param_name} must be a number")
-    
     if float_value < 0 or float_value > 100:
         raise ValueError(f"{param_name} must be between 0 and 100")
-    
     return float_value
 
 def validate_positive_integer(value: Union[int, str], param_name: str, min_val: int = 0, max_val: Optional[int] = None) -> int:
@@ -222,15 +206,11 @@ def validate_positive_integer(value: Union[int, str], param_name: str, min_val: 
         int_value = int(value)
     except (ValueError, TypeError):
         raise ValueError(f"{param_name} must be an integer")
-    
     if int_value < min_val:
         raise ValueError(f"{param_name} must be at least {min_val}")
-    
     if max_val is not None and int_value > max_val:
         raise ValueError(f"{param_name} cannot exceed {max_val}")
-    
     return int_value
-
 # Custom validation decorators
 def validate_query_params(**validators):
     """Decorator to validate query parameters"""

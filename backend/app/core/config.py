@@ -1,136 +1,146 @@
-"""
-Centralized Configuration System
+"""Environment-based configuration for DBOptima.
 
-This module provides access to configuration loaded from environment variables.
+Every setting comes from one environment variable (see .env.example).
+SQLite is the default database. Server databases need explicit credentials.
 """
 
 import os
 
+
 class Settings:
-    """Settings class that loads from environment variables"""
-    
-    def __init__(self):
-        pass
-    
+    """Typed access to environment variables."""
+
     @property
     def db_type(self) -> str:
-        return os.getenv('DB_TYPE', 'sqlite')
-    
+        return os.getenv("DB_TYPE", "sqlite").lower()
+
     @property
     def db_host(self) -> str:
-        return os.getenv('DB_HOST', 'localhost')
-    
+        return os.getenv("DB_HOST", "localhost")
+
     @property
     def db_port(self) -> int:
-        return int(os.getenv('DB_PORT', '5432'))
-    
+        return int(os.getenv("DB_PORT", "5432"))
+
     @property
     def db_name(self) -> str:
-        return os.getenv('DB_NAME', 'dbms_demo.db')
-    
+        return os.getenv("DB_NAME", "dbms_demo.db")
+
     @property
     def db_user(self) -> str:
-        return os.getenv('DB_USERNAME', '')
-    
+        return os.getenv("DB_USERNAME", "")
+
     @property
     def db_password(self) -> str:
-        return os.getenv('DB_PASSWORD', '')
-    
-    @property
-    def api_host(self) -> str:
-        return os.getenv('API_HOST', '0.0.0.0')
-    
-    @property
-    def api_port(self) -> int:
-        return int(os.getenv('API_PORT', '8000'))
-    
-    @property
-    def debug(self) -> bool:
-        return os.getenv('API_DEBUG', 'false').lower() == 'true'
-    
+        return os.getenv("DB_PASSWORD", "")
+
     @property
     def database_url(self) -> str:
-        """Generate database URL from configuration with SQLite fallback"""
-        db_type = self.db_type.lower()
-        
-        # Force SQLite for local development if no credentials provided
-        if db_type in ['mysql', 'postgresql'] and not self.db_user and not self.db_password:
-            print("WARNING: No database credentials provided, falling back to SQLite")
-            db_type = 'sqlite'
-        
-        if db_type == 'sqlite':
+        """Build the SQLAlchemy URL. Never falls back to SQLite silently."""
+        db_type = self.db_type
+        if db_type == "sqlite":
             return f"sqlite:///{self.db_name}"
-        elif db_type == 'mysql':
-            if not self.db_user or not self.db_password:
-                raise ValueError("MySQL requires DB_USERNAME and DB_PASSWORD environment variables")
-            return f"mysql+pymysql://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
-        elif db_type == 'postgresql':
-            if not self.db_user or not self.db_password:
-                raise ValueError("PostgreSQL requires DB_USERNAME and DB_PASSWORD environment variables")
-            return f"postgresql://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
-        else:
-            raise ValueError(f"Unsupported database type: {db_type}")
-    
+        if not self.db_user or not self.db_password:
+            raise ValueError(
+                f"{db_type} needs DB_USERNAME and DB_PASSWORD (no SQLite fallback)"
+            )
+        if db_type == "postgresql":
+            return (
+                f"postgresql+psycopg2://{self.db_user}:{self.db_password}"
+                f"@{self.db_host}:{self.db_port}/{self.db_name}"
+            )
+        if db_type == "mysql":
+            return (
+                f"mysql+pymysql://{self.db_user}:{self.db_password}"
+                f"@{self.db_host}:{self.db_port}/{self.db_name}"
+            )
+        raise ValueError(f"Unsupported DB_TYPE: {db_type}")
+
+    @property
+    def api_host(self) -> str:
+        return os.getenv("API_HOST", "127.0.0.1")
+
+    @property
+    def api_port(self) -> int:
+        return int(os.getenv("API_PORT", "8000"))
+
+    @property
+    def debug(self) -> bool:
+        return os.getenv("API_DEBUG", "false").lower() == "true"
+
+    @property
+    def disable_auth(self) -> bool:
+        """Development only. Default is fail-closed authentication."""
+        return os.getenv("DISABLE_AUTH", "false").lower() == "true"
+
+    @property
+    def disable_rate_limit(self) -> bool:
+        return os.getenv("DISABLE_RATE_LIMIT", "false").lower() == "true"
+
+    @property
+    def trust_proxy_headers(self) -> bool:
+        """Trust X-Forwarded-For only when explicitly enabled."""
+        return os.getenv("TRUST_PROXY_HEADERS", "false").lower() == "true"
+
+    @property
+    def rate_limit_per_minute(self) -> int:
+        return int(os.getenv("RATE_LIMIT_PER_MINUTE", "60"))
+
+    @property
+    def rate_limit_per_hour(self) -> int:
+        return int(os.getenv("RATE_LIMIT_PER_HOUR", "1000"))
+
+    @property
+    def rate_limit_per_day(self) -> int:
+        return int(os.getenv("RATE_LIMIT_PER_DAY", "10000"))
+
     @property
     def cors_origins(self) -> list:
-        origins = os.getenv('CORS_ALLOW_ORIGINS', 'http://localhost:3000,http://localhost:8501')
-        return [origin.strip() for origin in origins.split(',')]
-    
+        origins = os.getenv("CORS_ORIGINS", "http://localhost:8501,http://127.0.0.1:8501")
+        return [origin.strip() for origin in origins.split(",") if origin.strip()]
+
     @property
     def cors_allow_credentials(self) -> bool:
-        return os.getenv('CORS_ALLOW_CREDENTIALS', 'true').lower() == 'true'
-    
+        return os.getenv("CORS_ALLOW_CREDENTIALS", "false").lower() == "true"
+
     @property
     def cors_methods(self) -> list:
-        methods = os.getenv('CORS_ALLOW_METHODS', 'GET,POST,PUT,DELETE,OPTIONS')
-        return [method.strip() for method in methods.split(',')]
-    
+        methods = os.getenv("CORS_ALLOW_METHODS", "GET,POST,OPTIONS")
+        return [method.strip() for method in methods.split(",") if method.strip()]
+
     @property
     def cors_headers(self) -> list:
-        headers = os.getenv('CORS_ALLOW_HEADERS', '*')
-        return [header.strip() for header in headers.split(',')]
-    
+        headers = os.getenv(
+            "CORS_ALLOW_HEADERS", "Authorization,Content-Type,X-Request-ID"
+        )
+        return [header.strip() for header in headers.split(",") if header.strip()]
+
     @property
     def monitoring_interval(self) -> int:
-        return int(os.getenv('MONITORING_INTERVAL', '60'))
-    
+        return int(os.getenv("MONITORING_INTERVAL", "60"))
+
     @property
     def slow_query_threshold(self) -> float:
-        return float(os.getenv('SLOW_QUERY_THRESHOLD', '1.0'))
-    
-    @property
-    def model_update_interval(self) -> int:
-        return int(os.getenv('MODEL_UPDATE_INTERVAL', '3600'))
-    
-    def get_section(self, section_name: str) -> dict:
-        """Get configuration section (returns empty dict since using env vars)"""
-        return {}
-    
+        return float(os.getenv("SLOW_QUERY_THRESHOLD", "1.0"))
+
     @property
     def prediction_horizon(self) -> int:
-        return int(os.getenv('PREDICTION_HORIZON', '24'))
-    
+        return int(os.getenv("PREDICTION_HORIZON", "24"))
+
     @property
     def dashboard_port(self) -> int:
-        return int(os.getenv('DASHBOARD_PORT', '8501'))
-    
-    def get(self, key: str, default=None):
-        """Get configuration value using environment variables"""
-        # Convert dot notation to env var format
-        env_key = key.upper().replace('.', '_')
-        return os.getenv(env_key, default)
-    
-    def get_ml_model_config(self, resource: str):
-        """Get ML model configuration for specific resource"""
-        # Return default ML config since using env vars
-        return {
-            'model_type': 'RandomForest',
-            'features': ['cpu_usage', 'memory_usage', 'disk_usage'],
-            'target': 'performance_score'
-        }
-    
-    def reload(self):
-        """Reload configuration (no-op for environment variables)"""
+        return int(os.getenv("DASHBOARD_PORT", "8501"))
 
-# Global settings instance
+    def get_section(self, section_name: str) -> dict:
+        """Kept for callers that expect a config section; env vars only."""
+        return {}
+
+    def get(self, key: str, default=None):
+        env_key = key.upper().replace(".", "_")
+        return os.getenv(env_key, default)
+
+    def reload(self):
+        """No-op: settings are read from the environment on each access."""
+
+
 settings = Settings()

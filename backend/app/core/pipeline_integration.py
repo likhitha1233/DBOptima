@@ -1,29 +1,24 @@
 """
 Pipeline integration for the database performance optimizer.
 """
-
 import logging
 from datetime import datetime
-
 from .database import SessionLocal
 from ..models.metrics import DatabaseMetrics, IndexRecommendation
 from ..monitoring.db_monitor import RealDatabaseMonitor
 from ..analysis.query_analyzer import RealQueryAnalyzer
-from ..ml.predictor import RealResourcePredictor
+from ..ml.enhanced_predictor import enhanced_predictor
 from ..recommendations.index_advisor import RealIndexAdvisor
 from typing import Any, Dict, Optional
-
 logger = logging.getLogger(__name__)
 
 class PipelineIntegrator:
     """Integrates all components into a unified pipeline"""
-    
     def __init__(self):
         self.monitor = RealDatabaseMonitor()
         self.query_analyzer = RealQueryAnalyzer()
-        self.predictor = RealResourcePredictor()
+        self.predictor = enhanced_predictor
         self.index_advisor = RealIndexAdvisor()
-        
     def run_full_pipeline(self, query: Optional[str] = None) -> Dict[str, Any]:
         """Run complete analysis pipeline"""
         try:
@@ -35,11 +30,9 @@ class PipelineIntegrator:
                 'analysis': {},
                 'recommendations': {}
             }
-            
             # Collect metrics
             system_metrics = self.monitor.get_system_metrics()
             results['metrics']['system'] = system_metrics
-
             # Collect query analysis (if query logs exist)
             try:
                 # Reuse existing endpoint logic shape: query_analyzer expects dicts
@@ -48,15 +41,13 @@ class PipelineIntegrator:
             except Exception as e:
                 logger.warning(f"Query analysis failed: {e}")
                 results['analysis'] = {'error': str(e)}
-            
             # Generate predictions
             try:
-                predictions = self.predictor.predict()
+                predictions = self.predictor.predict_with_anomaly_detection()
                 results['predictions'] = predictions
             except Exception as e:
                 logger.warning(f"Prediction failed: {e}")
                 results['predictions'] = {'error': str(e)}
-            
             # Generate recommendations
             try:
                 recommendations = self.index_advisor.generate_recommendations()
@@ -64,9 +55,7 @@ class PipelineIntegrator:
             except Exception as e:
                 logger.warning(f"Recommendation generation failed: {e}")
                 results['recommendations'] = {'error': str(e)}
-            
             return results
-            
         except Exception as e:
             logger.error(f"Pipeline failed: {e}")
             return {
@@ -74,7 +63,6 @@ class PipelineIntegrator:
                 'status': 'error',
                 'error': str(e)
             }
-    
     def store_pipeline_results(self, results: Dict[str, Any]) -> bool:
         """Store pipeline results in database"""
         try:
@@ -91,7 +79,6 @@ class PipelineIntegrator:
                         slow_queries=metrics.get('slow_queries', 0)
                     )
                     db.add(db_metrics)
-                
                 # Store recommendations
                 if 'recommendations' in results and isinstance(results['recommendations'], list):
                     for rec in results['recommendations']:
@@ -105,13 +92,10 @@ class PipelineIntegrator:
                                 timestamp=datetime.now()
                             )
                             db.add(db_rec)
-                
                 db.commit()
                 return True
-                
         except Exception as e:
             logger.error(f"Failed to store pipeline results: {e}")
             return False
-
 # Global pipeline integrator instance
 pipeline_integrator = PipelineIntegrator()

@@ -25,7 +25,26 @@ logger = logging.getLogger(__name__)
 
 Base = declarative_base()
 engine = None
-SessionLocal = None
+_session_factory = None
+
+
+class _SessionLocalProxy:
+    """Stable callable that forwards to the current session factory.
+
+    Modules may import ``SessionLocal`` before ``initialize_database()`` runs
+    (for example during application import). This proxy looks up the factory
+    at call time, so the imported name never becomes stale.
+    """
+
+    def __call__(self, *args, **kwargs):
+        if _session_factory is None:
+            raise DatabaseConnectionError(
+                "Database not initialized. Call initialize_database() first."
+            )
+        return _session_factory(*args, **kwargs)
+
+
+SessionLocal = _SessionLocalProxy()
 
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -72,7 +91,7 @@ def get_table_schema(table_name: str) -> Dict[str, Any]:
 
 def initialize_database(database_url: Optional[str] = None) -> None:
     """Create the engine, session factory and tables. Safe to call repeatedly."""
-    global engine, SessionLocal
+    global engine, _session_factory
     from .. import models  # noqa: F401  registers the ORM models on Base
 
     url = database_url or settings.database_url
@@ -87,7 +106,7 @@ def initialize_database(database_url: Optional[str] = None) -> None:
             if str(parent) not in ("", "."):
                 parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(url, **kwargs)
-    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    _session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     create_tables()
     logger.info("Database initialized (%s)", url.split("://", 1)[0])
 
@@ -106,7 +125,7 @@ def drop_tables() -> None:
 
 def get_db() -> Iterator[Any]:
     """FastAPI dependency that yields a request-scoped session."""
-    if SessionLocal is None:
+    if _session_factory is None:
         raise DatabaseConnectionError("Database not initialized")
     db = SessionLocal()
     try:
@@ -117,7 +136,7 @@ def get_db() -> Iterator[Any]:
 
 @contextmanager
 def get_db_session() -> Iterator[Any]:
-    if SessionLocal is None:
+    if _session_factory is None:
         raise DatabaseConnectionError("Database not initialized")
     db = SessionLocal()
     try:

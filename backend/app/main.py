@@ -129,6 +129,12 @@ async def root():
     }
 
 
+@app.get("/ping")
+async def ping():
+    """Public liveness check (no API key needed)."""
+    return {"status": "ok", "message": "pong", "timestamp": datetime.now().isoformat()}
+
+
 @app.get("/health")
 async def health():
     """Public health check (no API key needed)."""

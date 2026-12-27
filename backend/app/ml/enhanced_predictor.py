@@ -156,9 +156,6 @@ class EnhancedResourcePredictor:
     def load_large_training_dataset(self, days_back: int = 30) -> pd.DataFrame:
         """Load training dataset from database_metrics, ordered by time."""
         try:
-            if SessionLocal is None:
-                logger.warning("Database is not initialized; cannot load training data")
-                return pd.DataFrame()
             with SessionLocal() as db:
                 cutoff_time = datetime.now() - timedelta(days=days_back)
                 metrics_query = text("""
@@ -203,41 +200,39 @@ class EnhancedResourcePredictor:
                         'slow_queries': int(row[6]) if row[6] is not None else 0
                     })
 
-                df = pd.DataFrame(data)
-                df = df.sort_values('timestamp').reset_index(drop=True)
-
-                # Past-only features: shift by one row before any rolling window,
-                # so the current value of the target is never an input.
-                for target in self.target_columns:
-                    past = df[target].shift(1)
-                    df[f'{target}_lag_1'] = past.fillna(df[target].iloc[0])
-                    df[f'{target}_lag_2'] = df[target].shift(2).fillna(df[target].iloc[0])
-                    df[f'{target}_lag_24'] = df[target].shift(24).fillna(df[target].iloc[0])
-                    for window in [6, 12, 24]:
-                        df[f'{target}_rolling_mean_{window}'] = past.rolling(window=window, min_periods=1).mean().fillna(df[target].iloc[0])
-                        df[f'{target}_rolling_std_{window}'] = past.rolling(window=window, min_periods=1).std().fillna(0)
-
-                # Interaction features
-                df['cpu_memory_ratio'] = df['cpu_usage'] / (df['memory_usage'] + 1)
-                df['load_per_connection'] = df['queries_per_second'] / (df['connections'] + 1)
-                df['slow_query_ratio'] = df['slow_queries'] / (df['queries_per_second'] + 1)
-
-                # Cyclical encoding for time features
-                df['hour_sin'] = np.sin(2 * np.pi * df['hour_of_day'] / 24)
-                df['hour_cos'] = np.cos(2 * np.pi * df['hour_of_day'] / 24)
-                df['day_sin'] = np.sin(2 * np.pi * df['day_of_week'] / 7)
-                df['day_cos'] = np.cos(2 * np.pi * df['day_of_week'] / 7)
-
-                # Business hour interactions
-                df['business_cpu_load'] = df['is_business_hours'] * df['cpu_usage']
-                df['weekend_factor'] = df['is_weekend'] * df['queries_per_second']
-
-                df = df.dropna()
-                logger.info(f"Loaded training dataset: {len(df)} samples, {len(df.columns)} columns")
-                return df
+                raw = pd.DataFrame(data)
+                return self.build_features(raw)
         except Exception as e:
             logger.error(f"Failed to load training dataset: {e}")
             return pd.DataFrame()
+
+    def build_features(self, raw: pd.DataFrame) -> pd.DataFrame:
+        """Build time and lag features from raw database_metrics rows.
+
+        Lag and rolling features are computed only from earlier rows, so the
+        current value of a target is never an input for that target.
+        """
+        df = raw.copy()
+        df['timestamp'] = df['timestamp'].map(_to_datetime)
+        df = df.sort_values('timestamp').reset_index(drop=True)
+        for target in self.target_columns:
+            past = df[target].shift(1)
+            df[f'{target}_lag_1'] = past.fillna(df[target].iloc[0])
+            df[f'{target}_lag_2'] = df[target].shift(2).fillna(df[target].iloc[0])
+            df[f'{target}_lag_24'] = df[target].shift(24).fillna(df[target].iloc[0])
+            for window in [6, 12, 24]:
+                df[f'{target}_rolling_mean_{window}'] = past.rolling(window=window, min_periods=1).mean().fillna(df[target].iloc[0])
+                df[f'{target}_rolling_std_{window}'] = past.rolling(window=window, min_periods=1).std().fillna(0)
+        df['cpu_memory_ratio'] = df['cpu_usage'] / (df['memory_usage'] + 1)
+        df['load_per_connection'] = df['queries_per_second'] / (df['connections'] + 1)
+        df['slow_query_ratio'] = df['slow_queries'] / (df['queries_per_second'] + 1)
+        df['hour_sin'] = np.sin(2 * np.pi * df['hour_of_day'] / 24)
+        df['hour_cos'] = np.cos(2 * np.pi * df['hour_of_day'] / 24)
+        df['day_sin'] = np.sin(2 * np.pi * df['day_of_week'] / 7)
+        df['day_cos'] = np.cos(2 * np.pi * df['day_of_week'] / 7)
+        df['business_cpu_load'] = df['is_business_hours'] * df['cpu_usage']
+        df['weekend_factor'] = df['is_weekend'] * df['queries_per_second']
+        return df.dropna()
 
     def train_enhanced_models(self, df: pd.DataFrame) -> Dict[str, Any]:
         """Train all target models on a time-ordered dataset."""

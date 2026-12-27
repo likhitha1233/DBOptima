@@ -1,0 +1,54 @@
+{
+  "command": "python -m app.ml.train",
+  "generated_at": "2026-12-27T17:56:59",
+  "database": "sqlite (dbms_demo.db)",
+  "days_back": 30,
+  "rows_loaded": 1009,
+  "targets": [
+    "cpu_usage",
+    "disk_usage",
+    "memory_usage"
+  ],
+  "split": "chronological holdout: first 80% of rows train, last 20% test, no shuffling",
+  "random_state": 42,
+  "target_metrics": {
+    "cpu_usage": {
+      "model_type": "gradient_boosting",
+      "train_samples": 807,
+      "test_samples": 202,
+      "features_count": 44,
+      "train_r2": 0.9999997150406835,
+      "test_r2": 0.8887903430581601,
+      "train_mae": 0.005588123290023825,
+      "test_mae": 2.0574750620037094,
+      "train_rmse": 0.006659656119904303,
+      "test_rmse": 2.550683753119022
+    },
+    "memory_usage": {
+      "model_type": "random_forest",
+      "train_samples": 807,
+      "test_samples": 202,
+      "features_count": 45,
+      "train_r2": 0.9869078243788872,
+      "test_r2": 0.8927502920387383,
+      "train_mae": 0.3965862536063328,
+      "test_mae": 1.1056004480166697,
+      "train_rmse": 0.511656842930722,
+      "test_rmse": 1.405186357924872
+    },
+    "disk_usage": {
+      "model_type": "ridge",
+      "train_samples": 807,
+      "test_samples": 202,
+      "features_count": 46,
+      "train_r2": 0.9976572366035854,
+      "test_r2": 0.9551873124700877,
+      "train_mae": 0.16209007248274845,
+      "test_mae": 0.18343011841645399,
+      "train_rmse": 0.20161256142914497,
+      "test_rmse": 0.22803882004426823
+    }
+  },
+  "models_saved_to": "models",
+  "model_version": 2
+}

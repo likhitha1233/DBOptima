@@ -1,0 +1,116 @@
+{
+  "command": "python scripts/evaluate_models.py",
+  "generated_at": "2026-12-27T17:56:26",
+  "seed": 42,
+  "series": {
+    "synthetic": true,
+    "hours": 720,
+    "start": "2026-01-01T00:00:00",
+    "end": "2026-01-30T23:00:00",
+    "components": "daily seasonality + weekly seasonality + linear trend + Gaussian noise",
+    "split": "chronological: first 80% train (576 rows), last 20% test (144 rows)"
+  },
+  "predictor": {
+    "class": "app.ml.enhanced_predictor.EnhancedResourcePredictor",
+    "targets": [
+      "cpu_usage",
+      "memory_usage",
+      "disk_usage"
+    ],
+    "metrics_columns": [
+      "MAE",
+      "RMSE",
+      "R2"
+    ],
+    "baselines": [
+      "persistence: previous actual value",
+      "moving average: mean of the previous 6 actual values"
+    ],
+    "results": {
+      "cpu_usage": {
+        "model_type": "gradient_boosting",
+        "features_count": 44,
+        "train_samples": 576,
+        "test_samples": 144,
+        "internal_holdout_test_r2": 0.9698943939521543,
+        "model": {
+          "mae": 1.9775985299756615,
+          "rmse": 2.4463566443459253,
+          "r2": 0.9722990602470282
+        },
+        "persistence_baseline": {
+          "mae": 3.8011620513872533,
+          "rmse": 4.444983265669542,
+          "r2": 0.9085475761156119
+        },
+        "moving_average_baseline": {
+          "mae": 10.782123916532079,
+          "rmse": 12.149023413047503,
+          "r2": 0.31681598212729667
+        }
+      },
+      "memory_usage": {
+        "model_type": "random_forest",
+        "features_count": 45,
+        "train_samples": 576,
+        "test_samples": 144,
+        "internal_holdout_test_r2": 0.9386589282643544,
+        "model": {
+          "mae": 1.2391585716374296,
+          "rmse": 1.5508908857086885,
+          "r2": 0.9320680453928935
+        },
+        "persistence_baseline": {
+          "mae": 1.9281775857607555,
+          "rmse": 2.3234826676726272,
+          "r2": 0.8475278593758635
+        },
+        "moving_average_baseline": {
+          "mae": 4.443368872722529,
+          "rmse": 5.136583292836637,
+          "r2": 0.25482153957793263
+        }
+      },
+      "disk_usage": {
+        "model_type": "ridge",
+        "features_count": 46,
+        "train_samples": 576,
+        "test_samples": 144,
+        "internal_holdout_test_r2": 0.9091252672007224,
+        "model": {
+          "mae": 0.15228879626582892,
+          "rmse": 0.1937483750680413,
+          "r2": 0.9496581091901684
+        },
+        "persistence_baseline": {
+          "mae": 0.19625336964125545,
+          "rmse": 0.25148226052266615,
+          "r2": 0.9151858924497799
+        },
+        "moving_average_baseline": {
+          "mae": 0.17513936052798845,
+          "rmse": 0.22110877406520477,
+          "r2": 0.9344360154995373
+        }
+      }
+    }
+  },
+  "anomaly_detector": {
+    "class": "app.ml.anomaly_detector.RealTimeAnomalyDetector",
+    "metric": "cpu_usage",
+    "models_trained": true,
+    "train_samples": 200,
+    "test_samples": 144,
+    "injected_anomalies": 12,
+    "injection": "+35 percentage points on cpu_usage",
+    "confusion": {
+      "tp": 8,
+      "fp": 16,
+      "fn": 4,
+      "tn": 116
+    },
+    "precision": 0.3333333333333333,
+    "recall": 0.6666666666666666,
+    "f1": 0.4444444444444444
+  }
+}

@@ -165,7 +165,7 @@ Start monitoring service
 
 Ping
 
-- Auth: Bearer API key
+- Auth: public
 
 Simple ping endpoint for testing
 
@@ -187,7 +187,7 @@ Get Resource Predictions
 
 - Auth: Bearer API key
 
-Get resource usage predictions
+Get enhanced resource usage predictions with anomaly detection
 
 | Parameter | In | Required | Type | Default |
 | --- | --- | --- | --- | --- |
@@ -263,7 +263,7 @@ Get Top Queries
 
 - Auth: Bearer API key
 
-Get resource-intensive queries
+Get top resource-intensive queries
 
 | Parameter | In | Required | Type | Default |
 | --- | --- | --- | --- | --- |
@@ -282,7 +282,7 @@ Analyze specific table for index recommendations
 Request body (application/json): `IndexAnalysisRequest`
 
 | Field | Type | Required |
-| --- | --- | --- |
+| --- | --- | --- | --- |
 | `table_name` | string | yes |
 | `database_name` | string or null | no |
 | `min_queries` | integer | no |
@@ -293,7 +293,7 @@ Get Index Recommendations
 
 - Auth: Bearer API key
 
-Get index recommendations based on system metrics
+Get index recommendations based on real system metrics
 
 | Parameter | In | Required | Type | Default |
 | --- | --- | --- | --- | --- |

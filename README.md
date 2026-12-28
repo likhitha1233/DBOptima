@@ -1,542 +1,263 @@
-# AI Database Performance Optimizer Pro
+# DBOptima
 
-**Version 2.0.0 - Production-Grade Database Monitoring & Optimization System**
+DBOptima is a small database performance monitoring demo. It has a FastAPI
+backend that stores metrics in SQLite, a scikit-learn predictor for CPU, memory
+and disk usage, an anomaly detector, a rule-based index advisor and a Streamlit
+dashboard.
 
-A comprehensive, production-ready AI-powered database performance monitoring and optimization system with advanced anomaly detection, ML predictions, and real-time analytics.
+**Read this first:** the demo data is synthetic. SQLite is the only database
+path that is tested. The models are evaluated on synthetic series only, not on
+production traffic. This is a learning and demo project, not a production
+service.
 
-## Table of Contents
+## Status
 
-- [Features](#features)
-- [Architecture](#architecture)
-- [Quick Start](#quick-start)
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [API Documentation](#api-documentation)
-- [Dashboard](#dashboard)
-- [Security](#security)
-- [Monitoring & Observability](#monitoring--observability)
-- [Testing](#testing)
-- [Deployment](#deployment)
-- [Performance](#performance)
-- [Troubleshooting](#troubleshooting)
-
-## Features
-
-### Core Monitoring
-- **Real-time System Metrics**: CPU, memory, disk, network, and database performance
-- **Background Data Collection**: Continuous metrics collection with APScheduler
-- **Time-series Analytics**: Historical data analysis with trend visualization
-- **Query Performance Tracking**: Slow query detection and optimization insights
-
-### Machine Learning & AI
-- **Enhanced ML Predictions**: Gradient Boosting, Random Forest, and Ridge regression models
-- **Anomaly Detection**: Rolling statistics + Isolation Forest for real-time anomaly detection
-- **Feature Engineering**: Advanced feature extraction with lag features and time encoding
-- **Confidence Scoring**: Model prediction confidence with feature importance analysis
-
-### Advanced Analytics
-- **Query Insights**: Top slow queries, frequency analysis, and efficiency ratios
-- **Database Statistics**: Connection monitoring, query patterns, and index usage
-- **Performance Trends**: Historical analysis with anomaly highlighting
-- **Resource Forecasting**: 24-hour resource usage predictions
-
-### Security & Performance
-- **API Key Authentication**: Secure API access with configurable keys
-- **Rate Limiting**: Per-client request limiting with Redis support
-- **Security Headers**: Comprehensive security middleware
-- **Connection Pooling**: Optimized database connection management
-- **Performance Monitoring**: Response time tracking and performance metrics
-
-### User Interface
-- **Enhanced Dashboard**: Modern Streamlit dashboard with dark theme
-- **Time-series Charts**: Interactive Plotly visualizations
-- **Anomaly Visualization**: Real-time anomaly alerts and highlighting
-- **Mobile Responsive**: Optimized for all device sizes
+| Part | Status | Notes |
+| --- | --- | --- |
+| FastAPI API (`uvicorn app.main:app`) | Works and tested | 27 routes; pytest smoke tests cover every route group on SQLite |
+| API-key authentication | Works and tested | Bearer key on all routes except `/`, `/ping`, `/health`, `/api/v1/ping`, `/api/v1/health`; fail closed by default |
+| SQLite storage | Works and tested | Default database (`DB_NAME=dbms_demo.db`); a temporary SQLite file is used in tests |
+| Synthetic demo seed | Works and tested | `scripts/seed_demo_data.py` fills `database_metrics` and `query_logs` |
+| Resource predictor (`EnhancedResourcePredictor`) | Works and tested | Trained by `python -m app.ml.train`; chronological holdout; fixed seed |
+| Anomaly detector (`RealTimeAnomalyDetector`) | Works, quality is weak | Runs and is tested, but it flags many false alarms on the test series (see table) |
+| Streamlit dashboard | Works and tested with AppTest | Sends the API key from `DBOPTIMA_API_KEY` or the sidebar; not reviewed in a browser |
+| Rule-based recommendations (`/api/v1/recommendations/indexes`) | Works and tested | Uses the current system metrics |
+| Log-based index advisor (`index_advisor.py`) | Partly works, not benchmarked | Pure parsing and rule logic is unit tested; SQL targets MySQL/PostgreSQL and was not run on a real server. No index speedup benchmark was made |
+| PostgreSQL and MySQL | Not tested | URLs are built from environment variables; no real server was used |
+| Redis cache and Redis rate limiter | Removed | An in-memory rate limiter is used instead |
+| Background metric collector | Off by default, not tested | Enable with `ENABLE_BACKGROUND_COLLECTION=true` |
+| Docker and dev container | Removed | They could not be tested |
 
 ## Architecture
 
 ```
-AI Database Performance Optimizer Pro
-|
-+-- Backend (FastAPI)
-|   +-- API Layer (Authentication, Rate Limiting, Security)
-|   +-- ML Engine (Enhanced Predictor, Anomaly Detection)
-|   +-- Monitoring (Real-time Collection, Background Scheduler)
-|   +-- Database Layer (SQLAlchemy, Connection Pooling)
-|   +-- Analytics (Query Insights, Time-series Processing)
-|
-+-- Frontend (Streamlit)
-|   +-- Dashboard (Real-time Metrics, Charts)
-|   +-- Analytics (Time-series, Anomaly Visualization)
-|   +-- ML Interface (Predictions, Feature Importance)
-|
-+-- Infrastructure
-    +-- Database (SQLite/PostgreSQL/MySQL)
-    +-- Cache (Redis for Rate Limiting)
-    +-- Background Jobs (APScheduler)
-    +-- Monitoring (OpenTelemetry, Prometheus)
+Browser / curl            Streamlit dashboard (frontend/dashboard/app.py)
+      |                            |
+      +-------- HTTP + Bearer ------+
+                   |
+            FastAPI app (backend/app/main.py)
+            |   /api/v1 routes: backend/app/api/routes.py, routes_extra.py
+            |   auth, rate limit, headers: backend/app/core/security.py
+            |   config: backend/app/core/config.py (environment variables)
+            |
+            +--> SQLite (SQLAlchemy models: backend/app/models/)
+            |       database_metrics, query_logs, index_recommendations,
+            |       performance_predictions, users
+            |
+            +--> Monitoring: backend/app/monitoring/db_monitor.py (psutil + SQLite)
+            +--> Query analysis: backend/app/analysis/query_analyzer.py
+            +--> ML: backend/app/ml/enhanced_predictor.py, anomaly_detector.py, train.py
+            +--> Index advice: backend/app/recommendations/index_advisor.py
 ```
 
-## Quick Start
+`app/__init__.py` at the repository root points Python at `backend/app`, so
+commands run from the repository root (`import app.main`, `uvicorn app.main:app`,
+`python -m app.ml.train`). Importing `app.main` opens no database and trains no
+model. The database and models are prepared inside the FastAPI lifespan or on
+first use.
 
-### Prerequisites
-- Python 3.9+
-- PostgreSQL/MySQL/SQLite
-- Redis (optional, for rate limiting)
-- 4GB+ RAM recommended
+## Quickstart (4 commands)
 
-### Installation
+Requirements: Python 3.12 and a shell. Run from the repository root.
 
-1. **Clone and Setup**
 ```bash
-git clone <repository-url>
-cd DBMS-PROJECT
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+export API_KEYS=$(python -c "import secrets; print(secrets.token_urlsafe(32))") && export DBOPTIMA_API_KEY="$API_KEYS" && python scripts/seed_demo_data.py --reset && python -m app.ml.train
+uvicorn app.main:app --port 8000
 ```
 
-2. **Install Dependencies**
+Command 3 generates an API key, fills the local SQLite file `dbms_demo.db` with
+SYNTHETIC rows, trains the predictor and writes `reports/training_metrics.json`.
+Keep the same `API_KEYS` value in the shell that runs command 4. Check it:
+
 ```bash
-pip install -r requirements_pro.txt
+curl http://127.0.0.1:8000/health
+curl -H "Authorization: Bearer $API_KEYS" http://127.0.0.1:8000/api/v1/metrics
 ```
 
-3. **Configure Environment**
+Optional dashboard, in a second terminal (install its requirements once):
+
 ```bash
-cp .env.pro.example .env
-# Edit .env with your configuration
+pip install -r frontend/dashboard/requirements.txt
+DBOPTIMA_API_URL=http://127.0.0.1:8000/api/v1 DBOPTIMA_API_KEY="$API_KEYS" streamlit run frontend/dashboard/app.py
 ```
 
-4. **Initialize Database**
-```bash
-python -c "from backend.main import app; from backend.app.core.database import initialize_database; initialize_database()"
-```
+Instead of exporting variables you can copy `.env.example` to `.env` and edit it.
+`DISABLE_AUTH=true` turns authentication off for local development only.
 
-5. **Start Services**
+## ML results
 
-**Backend API:**
-```bash
-cd backend
-python main.py
-```
+All numbers below come from commands in this repository and are stored in
+`reports/*.json`. The tables are written by `scripts/update_readme_tables.py`.
+Both data sets are SYNTHETIC.
 
-**Frontend Dashboard:**
-```bash
-cd frontend/dashboard
-streamlit run enhanced_app.py --server.port 8501
-```
+### Training (`python -m app.ml.train`)
 
-### Verify Installation
+Trains `EnhancedResourcePredictor` on the seeded `database_metrics` rows
+(`reports/training_metrics.json`). Split: first 80% of rows for training, last
+20% for testing, in time order, no shuffling, `random_state=42`. Lag and
+rolling features use only earlier rows, and each target never uses a feature
+that contains its own current value.
 
-1. **API Health Check:**
-```bash
-curl http://localhost:8000/health
-```
+<!-- BEGIN_TRAINING_TABLE -->
+| Target | Model | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `cpu_usage` | gradient_boosting | 1.000 | 0.889 | 2.057 | 2.551 | 807 | 202 |
+| `disk_usage` | ridge | 0.998 | 0.955 | 0.183 | 0.228 | 807 | 202 |
+| `memory_usage` | random_forest | 0.987 | 0.893 | 1.106 | 1.405 | 807 | 202 |
+<!-- END_TRAINING_TABLE -->
 
-2. **Access Dashboard:**
-Open http://localhost:8501 in your browser
+### Evaluation on a seeded series (`python scripts/evaluate_models.py`)
 
-3. **API Documentation:**
-Visit http://localhost:8000/docs for interactive API docs
+A 720-hour synthetic series with daily and weekly seasonality, a linear trend
+and Gaussian noise (`reports/model_evaluation.json`). The project's own
+predictor is trained on the first 576 hours and scored on the last 144 hours.
+Baselines use the same test rows: persistence is the previous actual value; the
+moving average is the mean of the previous 6 actual values.
+
+<!-- BEGIN_EVALUATION_TABLE -->
+| Target | Method | MAE | RMSE | R2 |
+| --- | --- | --- | --- | --- |
+| `cpu_usage` | enhanced_predictor (gradient_boosting) | 1.978 | 2.446 | 0.972 |
+| `cpu_usage` | persistence | 3.801 | 4.445 | 0.909 |
+| `cpu_usage` | moving average (6) | 10.782 | 12.149 | 0.317 |
+| `memory_usage` | enhanced_predictor (random_forest) | 1.239 | 1.551 | 0.932 |
+| `memory_usage` | persistence | 1.928 | 2.323 | 0.848 |
+| `memory_usage` | moving average (6) | 4.443 | 5.137 | 0.255 |
+| `disk_usage` | enhanced_predictor (ridge) | 0.152 | 0.194 | 0.950 |
+| `disk_usage` | persistence | 0.196 | 0.251 | 0.915 |
+| `disk_usage` | moving average (6) | 0.175 | 0.221 | 0.934 |
+<!-- END_EVALUATION_TABLE -->
+
+On this series the predictor has lower MAE and RMSE and a higher R2 than both
+baselines for all three targets.
+
+### Anomaly detector (`python scripts/evaluate_models.py`)
+
+`RealTimeAnomalyDetector` is trained on clean CPU values and then fed the test
+part of the series in order. Twelve spikes of +35 percentage points are
+injected; the table counts how well the detector flags them.
+
+<!-- BEGIN_ANOMALY_TABLE -->
+| Metric | Injected | TP | FP | FN | TN | Precision | Recall | F1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `cpu_usage` | 12 | 8 | 16 | 4 | 116 | 0.333 | 0.667 | 0.444 |
+<!-- END_ANOMALY_TABLE -->
+
+The detector catches most spikes but also raises false alarms on normal hours,
+so its precision is low. Treat it as a demo of the method, not as a tuned
+detector.
+
+## API
+
+The route table comes from `docs/API.md`, which is generated from the app's
+OpenAPI schema (`scripts/export_openapi.py`). Full parameters and request
+bodies are in `docs/API.md`. Interactive docs are at `/docs` when the server
+runs.
+
+<!-- BEGIN_ROUTES_TABLE -->
+| Method | Path | Auth | Summary |
+| --- | --- | --- | --- |
+| `GET` | `/` | public | Root |
+| `GET` | `/api/v1/anomaly/status` | Bearer API key | Get Anomaly Status |
+| `GET` | `/api/v1/dashboard/summary` | Bearer API key | Get Dashboard Summary |
+| `GET` | `/api/v1/enhanced/metrics/history` | Bearer API key | Get Enhanced Metrics History |
+| `GET` | `/api/v1/health` | public | Health Check |
+| `GET` | `/api/v1/indexes/existing` | Bearer API key | Get Existing Indexes |
+| `GET` | `/api/v1/indexes/utilization` | Bearer API key | Get Index Utilization |
+| `GET` | `/api/v1/metrics` | Bearer API key | Get Current Metrics |
+| `GET` | `/api/v1/metrics/history` | Bearer API key | Get Metrics History |
+| `GET` | `/api/v1/metrics/last-records` | Bearer API key | Get Last Metrics Records |
+| `GET` | `/api/v1/metrics/summary` | Bearer API key | Get Metrics Summary |
+| `POST` | `/api/v1/monitoring/start` | Bearer API key | Start Monitoring |
+| `GET` | `/api/v1/ping` | public | Ping |
+| `GET` | `/api/v1/pipeline/run` | Bearer API key | Run Pipeline |
+| `GET` | `/api/v1/predictions` | Bearer API key | Get Resource Predictions |
+| `GET` | `/api/v1/predictions/history` | Bearer API key | Get Prediction History |
+| `GET` | `/api/v1/queries/analysis` | Bearer API key | Get Query Analysis |
+| `POST` | `/api/v1/queries/explain` | Bearer API key | Explain Query |
+| `GET` | `/api/v1/queries/insights` | Bearer API key | Get Query Insights |
+| `GET` | `/api/v1/queries/slow` | Bearer API key | Get Slow Queries |
+| `GET` | `/api/v1/queries/top` | Bearer API key | Get Top Queries |
+| `POST` | `/api/v1/recommendations/analyze` | Bearer API key | Analyze Indexes |
+| `GET` | `/api/v1/recommendations/indexes` | Bearer API key | Get Index Recommendations |
+| `GET` | `/health` | public | Health |
+| `GET` | `/info` | Bearer API key | Info |
+| `GET` | `/ping` | public | Ping |
+| `GET` | `/system/status` | Bearer API key | System Status |
+<!-- END_ROUTES_TABLE -->
+
+Errors use FastAPI's `{"detail": ...}` shape: 401 for a missing key, 403 for an
+invalid key, 422 for invalid input, 400 or 422 for a rejected SQL statement in
+`POST /api/v1/queries/explain`, 500 for an unexpected server error. Rate limits
+are 60 requests per minute, 1000 per hour and 10000 per day per API key or
+client IP (`DISABLE_RATE_LIMIT=true` turns them off). `X-Forwarded-For` is
+ignored for rate limiting unless `TRUST_PROXY_HEADERS=true`.
 
 ## Configuration
 
-### Environment Variables
+Every setting comes from one environment variable; see `.env.example`.
 
-Key configuration options (see `.env.pro.example` for complete list):
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DB_TYPE` | `sqlite` | `sqlite`, `postgresql` (not tested) or `mysql` (not tested) |
+| `DB_NAME` | `dbms_demo.db` | SQLite file name, or database name for a server database |
+| `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` | - | Server database connection; required for PostgreSQL/MySQL (there is no silent fallback to SQLite) |
+| `API_KEYS` | empty | Comma-separated API keys; the API rejects protected routes when no key is configured |
+| `API_KEY_1`..`API_KEY_9` | empty | Extra named API keys |
+| `DISABLE_AUTH` | `false` | Development only: `true` turns authentication off |
+| `DISABLE_RATE_LIMIT` | `false` | Development only: `true` turns rate limits off |
+| `TRUST_PROXY_HEADERS` | `false` | Trust `X-Forwarded-For` only behind a trusted proxy |
+| `CORS_ORIGINS` | `http://localhost:8501,http://127.0.0.1:8501` | Explicit list; no wildcard |
+| `CORS_ALLOW_CREDENTIALS` | `false` | Allow credentials from those origins |
+| `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | explicit lists | See `.env.example` |
+| `MODELS_DIR` | `models` | Folder for trained model files |
+| `ENABLE_BACKGROUND_COLLECTION` | `false` | Start the background collector in the lifespan |
+| `DBOPTIMA_API_URL` | `http://127.0.0.1:8000/api/v1` | Dashboard: API base URL |
+| `DBOPTIMA_API_KEY` | empty | Dashboard: Bearer key (or type it in the sidebar) |
 
-```bash
-# Database
-DB_TYPE=postgresql
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=dbms_production
-DB_USERNAME=your_username
-DB_PASSWORD=your_password
-
-# API Security
-API_KEYS=your_api_key_here
-RATE_LIMIT_PER_MINUTE=60
-
-# Background Collection
-ENABLE_BACKGROUND_COLLECTION=true
-COLLECTION_INTERVAL=10
-
-# ML Configuration
-MIN_TRAINING_SAMPLES=100
-ANOMALY_DETECTION_WINDOW=50
-```
-
-### API Keys
-
-Generate secure API keys:
-
-```python
-import secrets
-api_key = secrets.token_urlsafe(32)
-print(f"API_KEY={api_key}")
-```
-
-Add to `.env`:
-```bash
-API_KEYS=your_generated_api_key
-```
-
-## API Documentation
-
-### Authentication
-
-All API endpoints require authentication (except health checks):
+## Tests and checks
 
 ```bash
-curl -H "Authorization: Bearer YOUR_API_KEY" \
-     http://localhost:8000/api/v1/metrics
+ruff check --select F821,F811,E9 .
+pytest -q
 ```
 
-### Core Endpoints
+`pytest -q` runs 105 tests without external network access: route smoke tests on
+SQLite with seeded rows, authentication (401/403/200, public routes,
+`DISABLE_AUTH`, `TRUST_PROXY_HEADERS`, hashed keys, rate limiter), SQL
+identifier validation and injection rejection, config defaults, predictor and
+anomaly-detector tests, and a Streamlit `AppTest` that starts a local uvicorn
+server and checks that the dashboard sends `Authorization: Bearer`. The same
+two commands run in GitHub Actions (`.github/workflows/ci.yml`, Python 3.12).
 
-#### System Metrics
+To regenerate the docs and README tables after changing routes or models:
+
 ```bash
-GET /api/v1/metrics
-```
-Returns current system metrics with anomaly detection.
-
-#### Enhanced Metrics History
-```bash
-GET /api/v1/enhanced/metrics/history?hours=24
-```
-Returns time-series metrics with anomaly highlighting.
-
-#### ML Predictions
-```bash
-GET /api/v1/predictions
-```
-Returns resource usage predictions with confidence scores.
-
-#### Anomaly Status
-```bash
-GET /api/v1/anomaly/status
-```
-Returns current anomaly detection status.
-
-#### Query Insights
-```bash
-GET /api/v1/queries/insights?hours_back=24
-```
-Returns database query performance analysis.
-
-### System Endpoints
-
-#### Health Check
-```bash
-GET /health
-```
-System health status with component checks.
-
-#### System Status
-```bash
-GET /system/status
-```
-Comprehensive system status and configuration.
-
-#### System Info
-```bash
-GET /info
-```
-Detailed system information and feature status.
-
-## Dashboard
-
-The enhanced Streamlit dashboard provides:
-
-### Main Features
-- **Real-time Dashboard**: Live system metrics with anomaly alerts
-- **Analytics Tab**: Time-series analysis and performance trends
-- **ML Predictions**: Resource forecasts with confidence scoring
-- **Query Insights**: Database performance analysis
-- **System Status**: Component health and configuration
-
-### Authentication
-Set dashboard API key in environment:
-```bash
-DASHBOARD_API_KEY=your_dashboard_api_key
+python scripts/export_openapi.py
+python scripts/update_readme_tables.py
 ```
 
-### Customization
-- **Dark Theme**: Professional dark mode UI
-- **Responsive Design**: Works on all devices
-- **Interactive Charts**: Zoom, pan, and filter capabilities
-- **Auto-refresh**: Configurable real-time updates
+## Limitations
 
-## Security
-
-### Authentication
-- **API Key Authentication**: Secure key-based access control
-- **Rate Limiting**: Prevent abuse with configurable limits
-- **Security Headers**: Comprehensive HTTP security headers
-- **Input Validation**: Pydantic-based request validation
-
-### Rate Limiting
-```bash
-# Configuration
-RATE_LIMIT_PER_MINUTE=60
-RATE_LIMIT_PER_HOUR=1000
-RATE_LIMIT_PER_DAY=10000
-```
-
-### Security Headers
-- X-Content-Type-Options: nosniff
-- X-Frame-Options: DENY
-- X-XSS-Protection: 1; mode=block
-- Referrer-Policy: strict-origin-when-cross-origin
-
-### Best Practices
-1. **Use HTTPS**: Configure SSL/TLS in production
-2. **Rotate API Keys**: Regularly update authentication keys
-3. **Monitor Access**: Track API usage and anomalies
-4. **Network Security**: Use firewalls and VPNs
-
-## Monitoring & Observability
-
-### Performance Metrics
-- **Response Time Tracking**: Per-endpoint performance monitoring
-- **Database Metrics**: Connection pool status and query performance
-- **ML Model Performance**: Training metrics and prediction accuracy
-- **System Resources**: CPU, memory, and disk usage
-
-### Logging
-```bash
-# Configuration
-LOG_LEVEL=INFO
-LOG_FORMAT=%(asctime)s - %(name)s - %(levelname)s - %(message)s
-ENABLE_FILE_LOGGING=true
-LOG_FILE_PATH=/var/log/dbms_optimizer.log
-```
-
-### OpenTelemetry Integration
-```bash
-# Configuration
-OTEL_SERVICE_NAME=dbms-optimizer-pro
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
-```
-
-### Health Checks
-- **Component Health**: Database, ML, and background services
-- **Performance Health**: Response times and error rates
-- **Resource Health**: Memory and CPU utilization
-
-## Testing
-
-### Running Tests
-```bash
-# Unit Tests
-pytest tests/unit/ -v
-
-# Integration Tests
-pytest tests/integration/ -v
-
-# Enhanced Tests
-pytest tests/enhanced/ -v
-
-# Coverage Report
-pytest --cov=backend tests/ --cov-report=html
-```
-
-### Test Categories
-- **Unit Tests**: Individual component testing
-- **Integration Tests**: End-to-end API testing
-- **Performance Tests**: Load and stress testing
-- **Security Tests**: Authentication and authorization testing
-
-### Test Coverage
-- **API Endpoints**: All endpoints with authentication
-- **ML Components**: Predictor and anomaly detection
-- **Database Layer**: Connection and query testing
-- **Background Tasks**: Scheduler and collection testing
-
-## Deployment
-
-### Docker Deployment
-
-1. **Build Image**
-```bash
-docker build -t dbms-optimizer-pro .
-```
-
-2. **Run Container**
-```bash
-docker run -d \
-  --name dbms-optimizer \
-  -p 8000:8000 \
-  -p 8501:8501 \
-  --env-file .env \
-  dbms-optimizer-pro
-```
-
-### Production Deployment
-
-1. **System Requirements**
-   - CPU: 4+ cores
-   - Memory: 8GB+ RAM
-   - Storage: 50GB+ SSD
-   - Network: 1Gbps+
-
-2. **Database Setup**
-   - PostgreSQL 13+ recommended
-   - Configure connection pooling
-   - Set up backups and replication
-
-3. **Load Balancer**
-   - Configure HAProxy/Nginx
-   - SSL/TLS termination
-   - Health check endpoints
-
-4. **Monitoring**
-   - Set up Prometheus/Grafana
-   - Configure alerting rules
-   - Log aggregation
-
-### Environment-Specific Configs
-
-#### Development
-```bash
-ENVIRONMENT=development
-API_RELOAD=true
-LOG_LEVEL=DEBUG
-```
-
-#### Staging
-```bash
-ENVIRONMENT=staging
-API_RELOAD=false
-LOG_LEVEL=INFO
-ENABLE_BACKGROUND_COLLECTION=true
-```
-
-#### Production
-```bash
-ENVIRONMENT=production
-API_RELOAD=false
-LOG_LEVEL=WARNING
-ENABLE_BACKGROUND_COLLECTION=true
-FORCE_HTTPS=true
-```
-
-## Performance
-
-### Optimization Features
-- **Connection Pooling**: Optimized database connections
-- **Caching**: Redis-based rate limiting and caching
-- **Async Operations**: Non-blocking I/O where possible
-- **Background Processing**: Separate thread for data collection
-
-### Benchmarks
-- **API Response Time**: <1s for most endpoints
-- **Memory Usage**: <500MB steady-state
-- **CPU Usage**: <10% normal operation
-- **Database Queries**: <100ms average
-
-### Scaling
-- **Horizontal Scaling**: Multiple API instances
-- **Database Scaling**: Read replicas and sharding
-- **Cache Scaling**: Redis cluster
-- **Load Balancing**: Round-robin distribution
-
-### Performance Monitoring
-```bash
-# Monitor response times
-curl -w "@curl-format.txt" http://localhost:8000/health
-
-# Database performance
-curl http://localhost:8000/system/status
-
-# Background collector status
-curl http://localhost:8000/system/status | jq '.components.background_collector'
-```
-
-## Troubleshooting
-
-### Common Issues
-
-#### API Not Responding
-```bash
-# Check health
-curl http://localhost:8000/health
-
-# Check logs
-tail -f /var/log/dbms_optimizer.log
-
-# Check process
-ps aux | grep python
-```
-
-#### Database Connection Issues
-```bash
-# Test connection
-python -c "from backend.app.core.database import test_connection; print(test_connection())"
-
-# Check configuration
-python -c "from backend.app.core.database import get_database_config; print(get_database_config())"
-```
-
-#### High Memory Usage
-```bash
-# Monitor memory
-python -c "import psutil; print(psutil.virtual_memory())"
-
-# Check background collector
-curl http://localhost:8000/system/status | jq '.components.background_collector.collection_stats'
-```
-
-#### ML Model Issues
-```bash
-# Check model status
-curl http://localhost:8000/api/v1/predictions
-
-# Check anomaly detector
-curl http://localhost:8000/api/v1/anomaly/status
-```
-
-### Debug Mode
-```bash
-# Enable debug logging
-LOG_LEVEL=DEBUG
-
-# Run with debugger
-python -m pdb main.py
-```
-
-### Support
-
-1. **Check Logs**: Always check application logs first
-2. **Health Checks**: Verify all components are healthy
-3. **Configuration**: Validate environment variables
-4. **Resources**: Ensure sufficient system resources
-
-## Contributing
-
-1. **Fork Repository**
-2. **Create Feature Branch**
-3. **Add Tests**: Ensure >80% coverage
-4. **Update Documentation**
-5. **Submit Pull Request**
+- All demo data is synthetic. `scripts/seed_demo_data.py` and
+  `scripts/evaluate_models.py` generate it with formulas, fixed seeds and noise.
+- Only SQLite is verified. PostgreSQL and MySQL URLs are built but were never
+  connected to a real server.
+- The predictor is evaluated on one synthetic series. Real workload accuracy is
+  unknown.
+- The anomaly detector has low precision on the test series (see table above).
+- The log-based index advisor is written for MySQL/PostgreSQL and is only unit
+  tested; it was not benchmarked on a real server. SQLite has no index usage
+  counters, so `/api/v1/indexes/utilization` reports `supported: false`.
+- The dashboard was checked with Streamlit's `AppTest`, not by a person looking
+  at it in a browser.
+- The background collector and automatic 24-hour retraining are implemented but
+  not exercised against a long-running real database.
+- GitHub Actions results on the latest commit were not read back from GitHub.
+- Docker and dev container files were removed because they could not be tested.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Changelog
-
-### Version 2.0.0
-- Enhanced ML system with 1000+ sample support
-- Real-time anomaly detection
-- API key authentication and rate limiting
-- Background data collection
-- Enhanced Streamlit dashboard
-- Advanced query insights
-- Production-grade security and performance
-
-### Version 1.0.0
-- Initial release with basic monitoring
-- Simple ML predictions
-- Basic API endpoints
-- Streamlit dashboard
+MIT. Copyright (c) 2026 likhitha1233. See `LICENSE`.

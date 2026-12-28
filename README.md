@@ -260,7 +260,6 @@ python scripts/update_readme_tables.py
   at it in a browser.
 - The background collector and automatic 24-hour retraining are implemented but
   not exercised against a long-running real database.
-- GitHub Actions results on the latest commit were not read back from GitHub.
 - Docker and dev container files were removed because they could not be tested.
 
 ## License

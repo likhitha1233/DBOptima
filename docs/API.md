@@ -282,7 +282,7 @@ Analyze specific table for index recommendations
 Request body (application/json): `IndexAnalysisRequest`
 
 | Field | Type | Required |
-| --- | --- | --- | --- |
+| --- | --- | --- |
 | `table_name` | string | yes |
 | `database_name` | string or null | no |
 | `min_queries` | integer | no |

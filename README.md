@@ -100,6 +100,11 @@ Trains `EnhancedResourcePredictor` on the seeded `database_metrics` rows
 rolling features use only earlier rows, and each target never uses a feature
 that contains its own current value.
 
+The seed script ends its series at the current time by default, so the seeded
+rows change from day to day. A new run on another day gives different numbers.
+The table shows the committed `reports/training_metrics.json` (seeded on
+2026-12-27). Pass `--end` to `scripts/seed_demo_data.py` to fix the end time.
+
 <!-- BEGIN_TRAINING_TABLE -->
 | Target | Model | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |

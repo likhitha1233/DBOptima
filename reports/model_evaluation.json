@@ -1,6 +1,6 @@
 {
   "command": "python scripts/evaluate_models.py",
-  "generated_at": "2026-12-27T17:56:26",
+  "generated_at": "2026-12-29T10:08:53",
   "seed": 42,
   "series": {
     "synthetic": true,
@@ -54,10 +54,10 @@
         "features_count": 45,
         "train_samples": 576,
         "test_samples": 144,
-        "internal_holdout_test_r2": 0.9386589282643544,
+        "internal_holdout_test_r2": 0.9386589282643543,
         "model": {
-          "mae": 1.2391585716374296,
-          "rmse": 1.5508908857086885,
+          "mae": 1.2391585716374298,
+          "rmse": 1.5508908857086883,
           "r2": 0.9320680453928935
         },
         "persistence_baseline": {
@@ -90,7 +90,7 @@
         "moving_average_baseline": {
           "mae": 0.17513936052798845,
           "rmse": 0.22110877406520477,
-          "r2": 0.9344360154995373
+          "r2": 0.9344360154997595
         }
       }
     }

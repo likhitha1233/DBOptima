@@ -17,7 +17,7 @@ service.
 | FastAPI API (`uvicorn app.main:app`) | Works and tested | 27 routes; pytest smoke tests cover every route group on SQLite |
 | API-key authentication | Works and tested | Bearer key on all routes except `/`, `/ping`, `/health`, `/api/v1/ping`, `/api/v1/health`; fail closed by default |
 | SQLite storage | Works and tested | Default database (`DB_NAME=dbms_demo.db`); a temporary SQLite file is used in tests |
-| Synthetic demo seed | Works and tested | `scripts/seed_demo_data.py` fills `database_metrics` and `query_logs` |
+| Synthetic demo seed | Works and tested | `scripts/seed_demo_data.py` fills `database_metrics` and `query_logs`; fixed default end time so runs repeat |
 | Resource predictor (`EnhancedResourcePredictor`) | Works and tested | Trained by `python -m app.ml.train`; chronological holdout; fixed seed |
 | Anomaly detector (`RealTimeAnomalyDetector`) | Works, quality is weak | Runs and is tested, but it flags many false alarms on the test series (see table) |
 | Streamlit dashboard | Works and tested with AppTest | Sends the API key from `DBOPTIMA_API_KEY` or the sidebar; not reviewed in a browser |
@@ -50,9 +50,11 @@ Browser / curl            Streamlit dashboard (frontend/dashboard/app.py)
             +--> Index advice: backend/app/recommendations/index_advisor.py
 ```
 
-`app/__init__.py` at the repository root points Python at `backend/app`, so
-commands run from the repository root (`import app.main`, `uvicorn app.main:app`,
-`python -m app.ml.train`). Importing `app.main` opens no database and trains no
+`app/__init__.py` at the repository root extends the package search path to
+`backend/app`, so commands run from the repository root (`import app.main`,
+`uvicorn app.main:app`, `python -m app.ml.train`, pytest) without an install
+step. There is no `pyproject.toml`; the source stays under `backend/app` and the
+package name stays `app`. Importing `app.main` opens no database and trains no
 model. The database and models are prepared inside the FastAPI lifespan or on
 first use.
 
@@ -100,17 +102,22 @@ Trains `EnhancedResourcePredictor` on the seeded `database_metrics` rows
 rolling features use only earlier rows, and each target never uses a feature
 that contains its own current value.
 
-The seed script ends its series at the current time by default, so the seeded
-rows change from day to day. A new run on another day gives different numbers.
-The table shows the committed `reports/training_metrics.json` (seeded on
-2026-12-27). Pass `--end` to `scripts/seed_demo_data.py` to fix the end time.
+The seed script ends its series at the fixed default end time
+`2026-12-27T00:00:00`, and the training window ends at the newest stored row,
+not at the clock time. A fresh clone with the default seed therefore reproduces
+the table below on any day. Pass `--end now` to `scripts/seed_demo_data.py` to
+end at the current time, or an ISO time such as `--end 2026-01-31T00:00:00`.
+
+R2 is `1 - SSE/SST` on the test rows. If the test rows have almost no variance
+(SST is close to zero), R2 can become strongly negative even when MAE and RMSE
+are small, so read MAE and RMSE next to R2.
 
 <!-- BEGIN_TRAINING_TABLE -->
 | Target | Model | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `cpu_usage` | gradient_boosting | 1.000 | 0.889 | 2.057 | 2.551 | 807 | 202 |
-| `disk_usage` | ridge | 0.998 | 0.955 | 0.183 | 0.228 | 807 | 202 |
-| `memory_usage` | random_forest | 0.987 | 0.893 | 1.106 | 1.405 | 807 | 202 |
+| `cpu_usage` | gradient_boosting | 1.000 | 0.906 | 2.152 | 2.787 | 807 | 202 |
+| `disk_usage` | ridge | 0.998 | 0.161 | 0.870 | 0.987 | 807 | 202 |
+| `memory_usage` | random_forest | 0.986 | 0.885 | 1.125 | 1.451 | 807 | 202 |
 <!-- END_TRAINING_TABLE -->
 
 ### Evaluation on a seeded series (`python scripts/evaluate_models.py`)
@@ -157,9 +164,8 @@ detector.
 ## API
 
 The route table comes from `docs/API.md`, which is generated from the app's
-OpenAPI schema (`scripts/export_openapi.py`). Full parameters and request
-bodies are in `docs/API.md`. Interactive docs are at `/docs` when the server
-runs.
+OpenAPI schema (`scripts/export_openapi.py`). Full parameters and request bodies
+are in `docs/API.md`. Interactive docs are at `/docs` when the server runs.
 
 <!-- BEGIN_ROUTES_TABLE -->
 | Method | Path | Auth | Summary |
@@ -229,13 +235,15 @@ ruff check --select F821,F811,E9 .
 pytest -q
 ```
 
-`pytest -q` runs 105 tests without external network access: route smoke tests on
+`pytest -q` runs 106 tests without external network access: route smoke tests on
 SQLite with seeded rows, authentication (401/403/200, public routes,
 `DISABLE_AUTH`, `TRUST_PROXY_HEADERS`, hashed keys, rate limiter), SQL
 identifier validation and injection rejection, config defaults, predictor and
-anomaly-detector tests, and a Streamlit `AppTest` that starts a local uvicorn
-server and checks that the dashboard sends `Authorization: Bearer`. The same
-two commands run in GitHub Actions (`.github/workflows/ci.yml`, Python 3.12).
+anomaly-detector tests, a test that two seeded and trained runs on fresh
+SQLite files give identical metrics, and a Streamlit `AppTest` that starts a
+local uvicorn server and checks that the dashboard sends
+`Authorization: Bearer`. The same two commands run in GitHub Actions
+(`.github/workflows/ci.yml`, Python 3.12).
 
 To regenerate the docs and README tables after changing routes or models:
 

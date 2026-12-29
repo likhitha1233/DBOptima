@@ -1,6 +1,6 @@
 {
   "command": "python -m app.ml.train",
-  "generated_at": "2026-12-27T17:56:59",
+  "generated_at": "2026-12-29T10:08:30",
   "database": "sqlite (dbms_demo.db)",
   "days_back": 30,
   "rows_loaded": 1009,
@@ -17,36 +17,36 @@
       "train_samples": 807,
       "test_samples": 202,
       "features_count": 44,
-      "train_r2": 0.9999997150406835,
-      "test_r2": 0.8887903430581601,
-      "train_mae": 0.005588123290023825,
-      "test_mae": 2.0574750620037094,
-      "train_rmse": 0.006659656119904303,
-      "test_rmse": 2.550683753119022
+      "train_r2": 0.9999995787191317,
+      "test_r2": 0.906098666938047,
+      "train_mae": 0.00670175137644849,
+      "test_mae": 2.152419154323182,
+      "train_rmse": 0.00799586841048841,
+      "test_rmse": 2.7868401132999048
     },
     "memory_usage": {
       "model_type": "random_forest",
       "train_samples": 807,
       "test_samples": 202,
       "features_count": 45,
-      "train_r2": 0.9869078243788872,
-      "test_r2": 0.8927502920387383,
-      "train_mae": 0.3965862536063328,
-      "test_mae": 1.1056004480166697,
-      "train_rmse": 0.511656842930722,
-      "test_rmse": 1.405186357924872
+      "train_r2": 0.9864595681888181,
+      "test_r2": 0.8851311588232504,
+      "train_mae": 0.40107956895886093,
+      "test_mae": 1.12531528684487,
+      "train_rmse": 0.5177182560600021,
+      "test_rmse": 1.4506223016004403
     },
     "disk_usage": {
       "model_type": "ridge",
       "train_samples": 807,
       "test_samples": 202,
       "features_count": 46,
-      "train_r2": 0.9976572366035854,
-      "test_r2": 0.9551873124700877,
-      "train_mae": 0.16209007248274845,
-      "test_mae": 0.18343011841645399,
-      "train_rmse": 0.20161256142914497,
-      "test_rmse": 0.22803882004426823
+      "train_r2": 0.9976931980671063,
+      "test_r2": 0.16108065127700388,
+      "train_mae": 0.16021129379303511,
+      "test_mae": 0.8700591239407164,
+      "train_rmse": 0.2000591989785656,
+      "test_rmse": 0.9866619845455172
     }
   },
   "models_saved_to": "models",

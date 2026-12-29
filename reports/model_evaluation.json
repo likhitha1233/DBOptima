@@ -1,96 +1,900 @@
 {
   "command": "python scripts/evaluate_models.py",
-  "generated_at": "2026-12-29T10:08:53",
+  "generated_at": "2026-12-29T14:22:47",
   "seed": 42,
   "series": {
     "synthetic": true,
     "hours": 720,
+    "sampling_interval_minutes": 60.0,
     "start": "2026-01-01T00:00:00",
     "end": "2026-01-30T23:00:00",
     "components": "daily seasonality + weekly seasonality + linear trend + Gaussian noise",
-    "split": "chronological: first 80% train (576 rows), last 20% test (144 rows)"
+    "anomaly_split": "chronological: first 80% train (576 rows), last 20% test (144 rows)"
   },
-  "predictor": {
-    "class": "app.ml.enhanced_predictor.EnhancedResourcePredictor",
+  "forecast": {
+    "sampling_interval_minutes": 60.0,
+    "steps_per_hour": 1.0,
+    "horizons_hours": [
+      1,
+      6,
+      24
+    ],
+    "horizon_steps": {
+      "1": 1,
+      "6": 6,
+      "24": 24
+    },
+    "n_folds": 5,
+    "folds": [
+      {
+        "fold": 1,
+        "test_origin_start": 360,
+        "test_origin_end": 426,
+        "test_rows": 67
+      },
+      {
+        "fold": 2,
+        "test_origin_start": 427,
+        "test_origin_end": 493,
+        "test_rows": 67
+      },
+      {
+        "fold": 3,
+        "test_origin_start": 494,
+        "test_origin_end": 561,
+        "test_rows": 68
+      },
+      {
+        "fold": 4,
+        "test_origin_start": 562,
+        "test_origin_end": 628,
+        "test_rows": 67
+      },
+      {
+        "fold": 5,
+        "test_origin_start": 629,
+        "test_origin_end": 695,
+        "test_rows": 67
+      }
+    ],
+    "feature_columns": [
+      "cpu_usage_lag_1",
+      "cpu_usage_lag_2",
+      "cpu_usage_lag_day",
+      "cpu_usage_rolling_mean_6",
+      "cpu_usage_rolling_mean_24",
+      "cpu_usage_rolling_std_6",
+      "memory_usage_lag_1",
+      "memory_usage_lag_2",
+      "memory_usage_lag_day",
+      "memory_usage_rolling_mean_6",
+      "memory_usage_rolling_mean_24",
+      "memory_usage_rolling_std_6",
+      "disk_usage_lag_1",
+      "disk_usage_lag_2",
+      "disk_usage_lag_day",
+      "disk_usage_rolling_mean_6",
+      "disk_usage_rolling_mean_24",
+      "disk_usage_rolling_std_6",
+      "connections_lag_1",
+      "connections_lag_2",
+      "connections_lag_day",
+      "connections_rolling_mean_6",
+      "connections_rolling_mean_24",
+      "connections_rolling_std_6",
+      "queries_per_second_lag_1",
+      "queries_per_second_lag_2",
+      "queries_per_second_lag_day",
+      "queries_per_second_rolling_mean_6",
+      "queries_per_second_rolling_mean_24",
+      "queries_per_second_rolling_std_6",
+      "slow_queries_lag_1",
+      "slow_queries_lag_2",
+      "slow_queries_lag_day",
+      "slow_queries_rolling_mean_6",
+      "slow_queries_rolling_mean_24",
+      "slow_queries_rolling_std_6",
+      "target_hour_sin",
+      "target_hour_cos",
+      "target_day_sin",
+      "target_day_cos"
+    ],
     "targets": [
       "cpu_usage",
       "memory_usage",
       "disk_usage"
     ],
-    "metrics_columns": [
-      "MAE",
-      "RMSE",
-      "R2"
-    ],
+    "methods": {
+      "model": "project predictor model (one fit per fold and horizon)",
+      "persistence": "value at the forecast origin",
+      "seasonal_naive": "value 24 hours before the target time",
+      "moving_average": "mean of the previous 6 observations up to the forecast origin"
+    },
     "baselines": [
-      "persistence: previous actual value",
-      "moving average: mean of the previous 6 actual values"
+      "persistence",
+      "seasonal_naive",
+      "moving_average"
     ],
+    "random_state": 42,
     "results": {
       "cpu_usage": {
-        "model_type": "gradient_boosting",
-        "features_count": 44,
-        "train_samples": 576,
-        "test_samples": 144,
-        "internal_holdout_test_r2": 0.9698943939521543,
-        "model": {
-          "mae": 1.9775985299756615,
-          "rmse": 2.4463566443459253,
-          "r2": 0.9722990602470282
+        "1": {
+          "model_type": "gradient_boosting",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 2.1895728329641213,
+                "std": 0.19649464640197944
+              },
+              "rmse": {
+                "mean": 2.7034935160658136,
+                "std": 0.2356118637881525
+              },
+              "r2": {
+                "mean": 0.9641105513690773,
+                "std": 0.008253851765895347
+              },
+              "mase": {
+                "mean": 0.6062236186841556,
+                "std": 0.06246714464882997
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 3.825048666590508,
+                "std": 0.2655159456523605
+              },
+              "rmse": {
+                "mean": 4.525839708845325,
+                "std": 0.2382910154921344
+              },
+              "r2": {
+                "mean": 0.9011466342316773,
+                "std": 0.009565370075543436
+              },
+              "mase": {
+                "mean": 1.060606725152068,
+                "std": 0.09978127551820369
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 3.6205922389754406,
+                "std": 0.19897344408494788
+              },
+              "rmse": {
+                "mean": 4.311024157416112,
+                "std": 0.144860661656435
+              },
+              "r2": {
+                "mean": 0.9093467410737347,
+                "std": 0.015248264589374318
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 10.85434036989417,
+                "std": 0.8151451017230644
+              },
+              "rmse": {
+                "mean": 12.137483065240268,
+                "std": 0.7987644996590685
+              },
+              "r2": {
+                "mean": 0.2907241343131135,
+                "std": 0.06502569265144378
+              },
+              "mase": {
+                "mean": 3.006602586409381,
+                "std": 0.26519326442091495
+              }
+            }
+          }
         },
-        "persistence_baseline": {
-          "mae": 3.8011620513872533,
-          "rmse": 4.444983265669542,
-          "r2": 0.9085475761156119
+        "6": {
+          "model_type": "gradient_boosting",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 2.679545802654523,
+                "std": 0.3808195068784286
+              },
+              "rmse": {
+                "mean": 3.3598027957030445,
+                "std": 0.3894062726216972
+              },
+              "r2": {
+                "mean": 0.9439406297686711,
+                "std": 0.017611753224069996
+              },
+              "mase": {
+                "mean": 0.7473997638351586,
+                "std": 0.13725628374694002
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 18.041074774305315,
+                "std": 0.6926785514995459
+              },
+              "rmse": {
+                "mean": 20.226495815482743,
+                "std": 0.7986429774716229
+              },
+              "r2": {
+                "mean": -0.9606309332794307,
+                "std": 0.10850357750919447
+              },
+              "mase": {
+                "mean": 5.014555907538414,
+                "std": 0.3567624409153402
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 3.6103795178651623,
+                "std": 0.20503964867803484
+              },
+              "rmse": {
+                "mean": 4.286193034175908,
+                "std": 0.1948487585132793
+              },
+              "r2": {
+                "mean": 0.9114771173601769,
+                "std": 0.010953885442671842
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 21.80877647540479,
+                "std": 0.9011481488138371
+              },
+              "rmse": {
+                "mean": 24.29522403844106,
+                "std": 1.055788522900143
+              },
+              "r2": {
+                "mean": -1.8279928083295267,
+                "std": 0.1566561386258704
+              },
+              "mase": {
+                "mean": 6.05995793100924,
+                "std": 0.41111654938745745
+              }
+            }
+          }
         },
-        "moving_average_baseline": {
-          "mae": 10.782123916532079,
-          "rmse": 12.149023413047503,
-          "r2": 0.31681598212729667
+        "24": {
+          "model_type": "gradient_boosting",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 2.2126384992012316,
+                "std": 0.23929479870939147
+              },
+              "rmse": {
+                "mean": 2.8017418815352575,
+                "std": 0.2709826157050351
+              },
+              "r2": {
+                "mean": 0.9623153227677748,
+                "std": 0.006149696906979438
+              },
+              "mase": {
+                "mean": 0.6134553068765203,
+                "std": 0.0896512099451421
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 3.6335218413832173,
+                "std": 0.22521342027213076
+              },
+              "rmse": {
+                "mean": 4.3151807524299315,
+                "std": 0.2516610597510725
+              },
+              "r2": {
+                "mean": 0.9099558242658512,
+                "std": 0.015019681807903053
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 3.6335218413832173,
+                "std": 0.22521342027213076
+              },
+              "rmse": {
+                "mean": 4.3151807524299315,
+                "std": 0.2516610597510725
+              },
+              "r2": {
+                "mean": 0.9099558242658512,
+                "std": 0.015019681807903053
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 8.379715432904522,
+                "std": 0.7615847534702159
+              },
+              "rmse": {
+                "mean": 9.782686698018512,
+                "std": 0.7808340824653989
+              },
+              "r2": {
+                "mean": 0.5390705835615258,
+                "std": 0.07671396920407615
+              },
+              "mase": {
+                "mean": 2.312846057353061,
+                "std": 0.22844937912389165
+              }
+            }
+          }
         }
       },
       "memory_usage": {
-        "model_type": "random_forest",
-        "features_count": 45,
-        "train_samples": 576,
-        "test_samples": 144,
-        "internal_holdout_test_r2": 0.9386589282643543,
-        "model": {
-          "mae": 1.2391585716374298,
-          "rmse": 1.5508908857086883,
-          "r2": 0.9320680453928935
+        "1": {
+          "model_type": "random_forest",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 1.1807335796052396,
+                "std": 0.13583677312711273
+              },
+              "rmse": {
+                "mean": 1.476755615000105,
+                "std": 0.1604174187017166
+              },
+              "r2": {
+                "mean": 0.9363807208804091,
+                "std": 0.013519592565393564
+              },
+              "mase": {
+                "mean": 0.7750811022820179,
+                "std": 0.06622095414641074
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 1.8903204720216635,
+                "std": 0.10272040035565984
+              },
+              "rmse": {
+                "mean": 2.288537938362329,
+                "std": 0.15458777882195446
+              },
+              "r2": {
+                "mean": 0.8475686427001399,
+                "std": 0.025218085287313955
+              },
+              "mase": {
+                "mean": 1.243792687447335,
+                "std": 0.04851450346926677
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 1.5221208380680176,
+                "std": 0.09967758085604113
+              },
+              "rmse": {
+                "mean": 1.8868699349562088,
+                "std": 0.09552058520061109
+              },
+              "r2": {
+                "mean": 0.896789206152991,
+                "std": 0.012113735701831677
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 4.466408748516865,
+                "std": 0.12841754576809974
+              },
+              "rmse": {
+                "mean": 5.063812412913106,
+                "std": 0.09611672849878068
+              },
+              "r2": {
+                "mean": 0.2575376117842996,
+                "std": 0.05714082012376187
+              },
+              "mase": {
+                "mean": 2.95124559947753,
+                "std": 0.26408456331628444
+              }
+            }
+          }
         },
-        "persistence_baseline": {
-          "mae": 1.9281775857607555,
-          "rmse": 2.3234826676726272,
-          "r2": 0.8475278593758635
+        "6": {
+          "model_type": "random_forest",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 1.2449805007143862,
+                "std": 0.11774635957333696
+              },
+              "rmse": {
+                "mean": 1.5675386694105022,
+                "std": 0.1617750646560262
+              },
+              "r2": {
+                "mean": 0.9283696504521831,
+                "std": 0.015356297232933844
+              },
+              "mase": {
+                "mean": 0.8121706870241916,
+                "std": 0.07584019950316423
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 7.365446491543767,
+                "std": 0.2849673986416496
+              },
+              "rmse": {
+                "mean": 8.320457881794756,
+                "std": 0.31680454639788774
+              },
+              "r2": {
+                "mean": -0.9975905614340086,
+                "std": 0.15616741332587192
+              },
+              "mase": {
+                "mean": 4.81079268791103,
+                "std": 0.29621989805341903
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 1.5386085832848375,
+                "std": 0.13215780742218144
+              },
+              "rmse": {
+                "mean": 1.9038334171147355,
+                "std": 0.11552938572547355
+              },
+              "r2": {
+                "mean": 0.8949248517162305,
+                "std": 0.01532265029352962
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 8.953368088513702,
+                "std": 0.24249046205389638
+              },
+              "rmse": {
+                "mean": 9.938963790055048,
+                "std": 0.23702072642179114
+              },
+              "r2": {
+                "mean": -1.846725334921325,
+                "std": 0.12380620982805005
+              },
+              "mase": {
+                "mean": 5.855974313484622,
+                "std": 0.4425206835872192
+              }
+            }
+          }
         },
-        "moving_average_baseline": {
-          "mae": 4.443368872722529,
-          "rmse": 5.136583292836637,
-          "r2": 0.25482153957793263
+        "24": {
+          "model_type": "random_forest",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 1.219135333766546,
+                "std": 0.11435614700572792
+              },
+              "rmse": {
+                "mean": 1.514605310453203,
+                "std": 0.13568896103186204
+              },
+              "r2": {
+                "mean": 0.9337951086893413,
+                "std": 0.009847332261532088
+              },
+              "mase": {
+                "mean": 0.7998351327299625,
+                "std": 0.0766401239579605
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 1.5346646176126764,
+                "std": 0.17370604575965334
+              },
+              "rmse": {
+                "mean": 1.8882731524036653,
+                "std": 0.19899990640468426
+              },
+              "r2": {
+                "mean": 0.8964275838438971,
+                "std": 0.021743312785896973
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 1.5346646176126764,
+                "std": 0.17370604575965334
+              },
+              "rmse": {
+                "mean": 1.8882731524036653,
+                "std": 0.19899990640468426
+              },
+              "r2": {
+                "mean": 0.8964275838438971,
+                "std": 0.021743312785896973
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 3.361995726269734,
+                "std": 0.0881787400002343
+              },
+              "rmse": {
+                "mean": 3.8561312552499523,
+                "std": 0.13258946200548255
+              },
+              "r2": {
+                "mean": 0.5709206106425955,
+                "std": 0.03930490332233857
+              },
+              "mase": {
+                "mean": 2.2155735531885847,
+                "std": 0.22294982821426496
+              }
+            }
+          }
         }
       },
       "disk_usage": {
-        "model_type": "ridge",
-        "features_count": 46,
-        "train_samples": 576,
-        "test_samples": 144,
-        "internal_holdout_test_r2": 0.9091252672007224,
-        "model": {
-          "mae": 0.15228879626582892,
-          "rmse": 0.1937483750680413,
-          "r2": 0.9496581091901684
+        "1": {
+          "model_type": "ridge",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 0.1802718029509376,
+                "std": 0.016593784607451777
+              },
+              "rmse": {
+                "mean": 0.21963970238580774,
+                "std": 0.019643465828002016
+              },
+              "r2": {
+                "mean": 0.7347760352890227,
+                "std": 0.036202982084483075
+              },
+              "mase": {
+                "mean": 0.37383569498522984,
+                "std": 0.035090827458563956
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 0.2344871883788478,
+                "std": 0.045928889500360906
+              },
+              "rmse": {
+                "mean": 0.29327528265155833,
+                "std": 0.05229648410409607
+              },
+              "r2": {
+                "mean": 0.5196370268761907,
+                "std": 0.157140953100763
+              },
+              "mase": {
+                "mean": 0.48352137803138434,
+                "std": 0.07692294733747675
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 0.483442286405356,
+                "std": 0.030679145036669308
+              },
+              "rmse": {
+                "mean": 0.5548197090939325,
+                "std": 0.032839390609828205
+              },
+              "r2": {
+                "mean": -0.6942685301380844,
+                "std": 0.17685496909996654
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 0.18978984126976733,
+                "std": 0.01720251283302601
+              },
+              "rmse": {
+                "mean": 0.2370670335880079,
+                "std": 0.018308803536484394
+              },
+              "r2": {
+                "mean": 0.6907737706903482,
+                "std": 0.038152513362961694
+              },
+              "mase": {
+                "mean": 0.3928418332572465,
+                "std": 0.02741684796375643
+              }
+            }
+          }
         },
-        "persistence_baseline": {
-          "mae": 0.19625336964125545,
-          "rmse": 0.25148226052266615,
-          "r2": 0.9151858924497799
+        "6": {
+          "model_type": "ridge",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 0.18336878483505903,
+                "std": 0.019930833258083556
+              },
+              "rmse": {
+                "mean": 0.22734813371193727,
+                "std": 0.025759746268160202
+              },
+              "r2": {
+                "mean": 0.69914714300239,
+                "std": 0.06405346117792163
+              },
+              "mase": {
+                "mean": 0.3779688082496667,
+                "std": 0.03187482778970609
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 0.2662321814606009,
+                "std": 0.029669113964693742
+              },
+              "rmse": {
+                "mean": 0.3280078038727381,
+                "std": 0.0360388782712085
+              },
+              "r2": {
+                "mean": 0.3738270866830408,
+                "std": 0.12977064099463193
+              },
+              "mase": {
+                "mean": 0.5487001186286082,
+                "std": 0.04725516955377495
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 0.4851266817938963,
+                "std": 0.029723510582130033
+              },
+              "rmse": {
+                "mean": 0.5553671610242483,
+                "std": 0.02778762035210007
+              },
+              "r2": {
+                "mean": -0.7878123996900364,
+                "std": 0.2436443192696903
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 0.227113549275122,
+                "std": 0.015328056750200355
+              },
+              "rmse": {
+                "mean": 0.28321734538849974,
+                "std": 0.012306387110054832
+              },
+              "r2": {
+                "mean": 0.5352848271843927,
+                "std": 0.05943087758282846
+              },
+              "mase": {
+                "mean": 0.46820853866349765,
+                "std": 0.013720236722764154
+              }
+            }
+          }
         },
-        "moving_average_baseline": {
-          "mae": 0.17513936052798845,
-          "rmse": 0.22110877406520477,
-          "r2": 0.9344360154997595
+        "24": {
+          "model_type": "ridge",
+          "features_count": 40,
+          "folds": 5,
+          "test_rows_per_fold": [
+            67,
+            67,
+            68,
+            67,
+            67
+          ],
+          "summary": {
+            "model": {
+              "mae": {
+                "mean": 0.1792093294768602,
+                "std": 0.011375180633670625
+              },
+              "rmse": {
+                "mean": 0.2219297044332434,
+                "std": 0.014356064263961868
+              },
+              "r2": {
+                "mean": 0.7174476313215072,
+                "std": 0.056589833328143054
+              },
+              "mase": {
+                "mean": 0.3727953849050456,
+                "std": 0.04875102690145058
+              }
+            },
+            "persistence": {
+              "mae": {
+                "mean": 0.4855119401609952,
+                "std": 0.0387120626789967
+              },
+              "rmse": {
+                "mean": 0.5557311458279149,
+                "std": 0.037262455177700625
+              },
+              "r2": {
+                "mean": -0.7451098407029053,
+                "std": 0.17349055558105012
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "seasonal_naive": {
+              "mae": {
+                "mean": 0.4855119401609952,
+                "std": 0.0387120626789967
+              },
+              "rmse": {
+                "mean": 0.5557311458279149,
+                "std": 0.037262455177700625
+              },
+              "r2": {
+                "mean": -0.7451098407029053,
+                "std": 0.17349055558105012
+              },
+              "mase": {
+                "mean": 1.0,
+                "std": 0.0
+              }
+            },
+            "moving_average": {
+              "mae": {
+                "mean": 0.5270865763686909,
+                "std": 0.03536110266311444
+              },
+              "rmse": {
+                "mean": 0.5744006501216319,
+                "std": 0.03130986807842679
+              },
+              "r2": {
+                "mean": -0.8642209595153598,
+                "std": 0.15967613951979942
+              },
+              "mase": {
+                "mean": 1.086751883463311,
+                "std": 0.01803830536688824
+              }
+            }
+          }
         }
       }
     }

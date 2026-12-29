@@ -1,28 +1,30 @@
 #!/usr/bin/env python3
-"""Evaluate the project's own predictor and anomaly detector on a seeded series.
+"""Evaluate the project's forecast protocol and anomaly detector on a seeded series.
 
 Usage (from the repository root):
     python scripts/evaluate_models.py
 
-Series: synthetic hourly data (daily seasonality + linear trend + Gaussian
-noise), 720 hours, fixed seed. It is not real database traffic.
+Series: synthetic hourly data (daily seasonality + weekly seasonality + linear
+trend + Gaussian noise), 720 hours, fixed seed. It is not real database traffic.
 
-Predictor: app.ml.enhanced_predictor.EnhancedResourcePredictor. It is trained
-on the first 80% of the hours and scored on the last 20% (chronological), and
-compared with two baselines: persistence (previous actual value) and a moving
-average of the previous 6 actual values.
+Forecast: the same rolling-origin protocol as `python -m app.ml.train`
+(app.ml.forecast). The sampling interval is read from the timestamps (60 min),
+so the 1, 6 and 24 hour horizons are 1, 6 and 24 steps. Folds are
+chronological blocks with an expanding training window; features use past
+values only. Models and baselines are scored on the same rows, with MASE
+against seasonal naive. Results are mean and std over folds.
 
 Anomaly detector: app.ml.anomaly_detector.RealTimeAnomalyDetector. It is
 trained on the clean first 80% of cpu_usage and then fed the last 20% in
 order. Twelve spikes (+35 points) are injected into the test part; precision,
-recall and F1 are computed against those injected labels.
+recall and F1 are computed against those injected labels. This evaluation is
+unchanged from the earlier version.
 
 Writes reports/model_evaluation.json.
 """
 
 import json
 import sys
-import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -36,14 +38,13 @@ load_dotenv(ROOT / ".env")
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score  # noqa: E402
 
 from app.ml.anomaly_detector import RealTimeAnomalyDetector  # noqa: E402
-from app.ml.enhanced_predictor import RANDOM_STATE, EnhancedResourcePredictor  # noqa: E402
+from app.ml.enhanced_predictor import RANDOM_STATE  # noqa: E402
+from app.ml.forecast import evaluate_forecast  # noqa: E402
 
 HOURS = 720
 SPLIT_FRACTION = 0.8
-MOVING_AVERAGE_WINDOW = 6
 ANOMALY_COUNT = 12
 ANOMALY_SPIKE_CPU = 35.0
 
@@ -80,54 +81,6 @@ def generate_raw_series(hours=HOURS, seed=RANDOM_STATE):
             "slow_queries": int(max(0, round(2 + 4 * busy + rng.normal(0, 1.0)))),
         })
     return pd.DataFrame(rows)
-
-
-def regression_metrics(y_true, y_pred):
-    return {
-        "mae": float(mean_absolute_error(y_true, y_pred)),
-        "rmse": float(np.sqrt(mean_squared_error(y_true, y_pred))),
-        "r2": float(r2_score(y_true, y_pred)),
-    }
-
-
-def evaluate_predictor(features, raw, split, targets):
-    results = {}
-    models_dir = tempfile.mkdtemp(prefix="dboptima_eval_")
-    for resource in targets:
-        predictor = EnhancedResourcePredictor(models_dir=models_dir)
-        train_df = features.iloc[:split]
-        test_df = features.iloc[split:]
-
-        # Uses the project's own training code (internal chronological holdout).
-        outcome = predictor._train_single_model(resource, train_df)
-
-        # Refit the same estimator on the whole training part, then score test.
-        feature_columns = predictor.feature_columns[resource]
-        scaler = predictor.scalers[resource]
-        model = predictor.models[resource]
-        x_train = train_df[feature_columns]
-        y_train = train_df[resource]
-        scaler.fit(x_train)
-        model.fit(scaler.transform(x_train), y_train)
-        x_test = test_df[feature_columns]
-        y_test = test_df[resource]
-        predictions = model.predict(scaler.transform(x_test))
-
-        history = raw[resource].shift(1)
-        persistence = history.iloc[split:].to_numpy(dtype=float)
-        moving_average = history.rolling(MOVING_AVERAGE_WINDOW, min_periods=1).mean().iloc[split:].to_numpy(dtype=float)
-
-        results[resource] = {
-            "model_type": predictor.model_configs[resource]["type"],
-            "features_count": len(feature_columns),
-            "train_samples": int(len(train_df)),
-            "test_samples": int(len(test_df)),
-            "internal_holdout_test_r2": float(outcome["test_r2"]),
-            "model": regression_metrics(y_test, predictions),
-            "persistence_baseline": regression_metrics(y_test, persistence),
-            "moving_average_baseline": regression_metrics(y_test, moving_average),
-        }
-    return results
 
 
 def evaluate_anomaly_detector(raw, split):
@@ -180,14 +133,16 @@ def evaluate_anomaly_detector(raw, split):
     }
 
 
+def _cell(stat):
+    if stat["mean"] is None or stat["std"] is None:
+        return "-"
+    return f"{stat['mean']:.3f} ± {stat['std']:.3f}"
+
+
 def main():
     raw = generate_raw_series()
     split = int(len(raw) * SPLIT_FRACTION)
-    feature_builder = EnhancedResourcePredictor(models_dir=tempfile.mkdtemp(prefix="dboptima_eval_"))
-    features = feature_builder.build_features(raw)
-
-    targets = ["cpu_usage", "memory_usage", "disk_usage"]
-    predictor_results = evaluate_predictor(features, raw, split, targets)
+    forecast = evaluate_forecast(raw)
     anomaly_results = evaluate_anomaly_detector(raw, split)
 
     report = {
@@ -197,21 +152,13 @@ def main():
         "series": {
             "synthetic": True,
             "hours": HOURS,
+            "sampling_interval_minutes": forecast["sampling_interval_minutes"],
             "start": raw["timestamp"].iloc[0].isoformat(),
             "end": raw["timestamp"].iloc[-1].isoformat(),
             "components": "daily seasonality + weekly seasonality + linear trend + Gaussian noise",
-            "split": f"chronological: first {int(SPLIT_FRACTION * 100)}% train ({split} rows), last {100 - int(SPLIT_FRACTION * 100)}% test ({len(raw) - split} rows)",
+            "anomaly_split": f"chronological: first {int(SPLIT_FRACTION * 100)}% train ({split} rows), last {100 - int(SPLIT_FRACTION * 100)}% test ({len(raw) - split} rows)",
         },
-        "predictor": {
-            "class": "app.ml.enhanced_predictor.EnhancedResourcePredictor",
-            "targets": targets,
-            "metrics_columns": ["MAE", "RMSE", "R2"],
-            "baselines": [
-                "persistence: previous actual value",
-                f"moving average: mean of the previous {MOVING_AVERAGE_WINDOW} actual values",
-            ],
-            "results": predictor_results,
-        },
+        "forecast": forecast,
         "anomaly_detector": {
             "class": "app.ml.anomaly_detector.RealTimeAnomalyDetector",
             **anomaly_results,
@@ -223,23 +170,36 @@ def main():
     with open(report_path, "w") as f:
         json.dump(report, f, indent=2)
 
-    print("=" * 92)
-    print(f"DBOptima model evaluation on a SYNTHETIC seeded series ({HOURS} hours, seed {RANDOM_STATE})")
-    print(report["series"]["split"])
-    print("=" * 92)
-    header = f"{'target':<14} {'method':<34} {'MAE':>9} {'RMSE':>9} {'R2':>9}"
-    print(header)
-    print("-" * len(header))
-    for target in targets:
-        entry = predictor_results[target]
-        rows = [
-            ("enhanced_predictor", entry["model"]),
-            ("persistence", entry["persistence_baseline"]),
-            ("moving_average (6)", entry["moving_average_baseline"]),
-        ]
-        for method, metric in rows:
-            print(f"{target:<14} {method:<34} {metric['mae']:>9.3f} {metric['rmse']:>9.3f} {metric['r2']:>9.3f}")
-    print("-" * len(header))
+    print("=" * 100)
+    print(f"DBOptima evaluation on a SYNTHETIC seeded series ({HOURS} hours, seed {RANDOM_STATE})")
+    print(
+        f"Sampling interval: {forecast['sampling_interval_minutes']:g} min   "
+        f"Horizons: {forecast['horizons_hours']} hours -> steps {forecast['horizon_steps']}   "
+        f"Folds: {forecast['n_folds']}"
+    )
+    print("Metrics are mean ± std over folds. MASE = MAE / seasonal-naive MAE.")
+    print("=" * 100)
+    for hours in forecast["horizons_hours"]:
+        print("-" * 100)
+        print(f"Horizon {hours} hour(s)")
+        header = f"{'target':<14} {'method':<32} {'MAE':>17} {'RMSE':>17} {'R2':>17} {'MASE':>17}"
+        print(header)
+        for target in forecast["targets"]:
+            entry = forecast["results"][target][str(hours)]
+            rows = [
+                (f"model ({entry['model_type']})", "model"),
+                ("persistence", "persistence"),
+                ("seasonal naive (24 h earlier)", "seasonal_naive"),
+                ("moving average (6)", "moving_average"),
+            ]
+            for label, method in rows:
+                summary = entry["summary"][method]
+                print(
+                    f"{target:<14} {label:<32} {_cell(summary['mae']):>17} "
+                    f"{_cell(summary['rmse']):>17} {_cell(summary['r2']):>17} "
+                    f"{_cell(summary['mase']):>17}"
+                )
+    print("-" * 100)
     anomaly = report["anomaly_detector"]
     print(
         f"Anomaly detector (cpu_usage): injected={anomaly['injected_anomalies']} "

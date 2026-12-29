@@ -14,6 +14,12 @@ import pytest
 
 from app.ml.anomaly_detector import RealTimeAnomalyDetector
 from app.ml.enhanced_predictor import EnhancedResourcePredictor
+from app.ml.forecast import (
+    build_features,
+    evaluate_forecast,
+    horizon_steps,
+    infer_sampling_interval_minutes,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -80,6 +86,63 @@ def test_lag_features_use_only_past_rows():
     for column in ("cpu_usage_lag_1", "cpu_usage_lag_2", "cpu_usage_rolling_mean_6", "cpu_usage_rolling_std_6"):
         assert base_features.loc[last, column] == pytest.approx(changed_features.loc[last, column])
     assert base_features.loc[last - 1, "cpu_usage_lag_1"] == pytest.approx(changed_features.loc[last - 1, "cpu_usage_lag_1"])
+
+
+def test_sampling_interval_and_horizon_steps():
+    raw = make_raw(hours=48)
+    assert infer_sampling_interval_minutes(raw["timestamp"]) == 60.0
+    assert [horizon_steps(hours, 60.0) for hours in (1, 6, 24)] == [1, 6, 24]
+    assert [horizon_steps(hours, 10.0) for hours in (1, 6, 24)] == [6, 36, 144]
+
+
+@pytest.mark.parametrize("horizon", [1, 6, 24])
+def test_features_use_no_future_values(horizon):
+    raw = make_raw(hours=240)
+    base, _, _ = build_features(raw, horizon)
+    cutoff = len(raw) - 60
+    changed = raw.copy()
+    future = changed.index > cutoff
+    for metric in (
+        "cpu_usage",
+        "memory_usage",
+        "disk_usage",
+        "connections",
+        "queries_per_second",
+        "slow_queries",
+    ):
+        changed.loc[future, metric] = 9999.0
+    changed_features, _, _ = build_features(changed, horizon)
+    mask = base.index <= cutoff
+    pd.testing.assert_frame_equal(base.loc[mask], changed_features.loc[mask])
+    for metric in ("cpu_usage", "memory_usage", "disk_usage"):
+        assert metric not in base.columns
+
+
+def test_rolling_origin_forecast_report_has_baselines_and_mase():
+    raw = make_raw(hours=300)
+    report = evaluate_forecast(raw)
+    assert report["sampling_interval_minutes"] == 60.0
+    assert report["horizons_hours"] == [1, 6, 24]
+    assert report["horizon_steps"] == {"1": 1, "6": 6, "24": 24}
+    assert report["n_folds"] >= 5
+    assert len(report["feature_columns"]) == 40
+    for target in report["targets"]:
+        for hours in ("1", "6", "24"):
+            entry = report["results"][target][hours]
+            assert entry["folds"] == report["n_folds"]
+            assert entry["test_rows_per_fold"] == [fold["test_rows"] for fold in report["folds"]]
+            assert set(entry["summary"]) == {
+                "model",
+                "persistence",
+                "seasonal_naive",
+                "moving_average",
+            }
+            for method in entry["summary"]:
+                for metric in ("mae", "rmse", "r2", "mase"):
+                    stat = entry["summary"][method][metric]
+                    assert np.isfinite(stat["mean"]), f"{target} {hours} {method} {metric}"
+                    assert np.isfinite(stat["std"]), f"{target} {hours} {method} {metric}"
+            assert entry["summary"]["seasonal_naive"]["mase"]["mean"] == pytest.approx(1.0)
 
 
 def test_training_returns_metrics_for_all_targets():
@@ -176,21 +239,31 @@ def test_two_seeded_runs_give_identical_training_metrics(tmp_path):
     first = _seed_and_train(tmp_path / "first")
     second = _seed_and_train(tmp_path / "second")
     assert first["rows_loaded"] == second["rows_loaded"] == 1009
-    for target in ("cpu_usage", "memory_usage", "disk_usage"):
-        for metric in ("train_r2", "test_r2", "test_mae", "test_rmse"):
-            a = first["target_metrics"][target][metric]
-            b = second["target_metrics"][target][metric]
-            assert a == b, f"{target} {metric}: {a} != {b}"
+    assert first["sampling_interval_minutes"] == second["sampling_interval_minutes"] == 10.0
+    assert first["horizon_steps"] == second["horizon_steps"] == {"1": 6, "6": 36, "24": 144}
+    assert first["results"] == second["results"]
 
 
 def test_training_report_has_baseline_rows(tmp_path):
     report = _seed_and_train(tmp_path)
+    assert report["horizons_hours"] == [1, 6, 24]
+    assert report["n_folds"] >= 5
     for target in ("cpu_usage", "memory_usage", "disk_usage"):
-        baselines = report["target_metrics"][target]["baselines"]
-        assert set(baselines) == {"persistence", "moving_average_6"}
-        for name in ("persistence", "moving_average_6"):
-            for metric in ("mae", "rmse", "r2"):
-                assert np.isfinite(baselines[name][metric]), f"{target} {name} {metric}"
+        for hours in ("1", "6", "24"):
+            entry = report["results"][target][hours]
+            assert set(entry["summary"]) == {
+                "model",
+                "persistence",
+                "seasonal_naive",
+                "moving_average",
+            }
+            assert entry["folds"] == report["n_folds"]
+            for name in ("model", "persistence", "seasonal_naive", "moving_average"):
+                for metric in ("mae", "rmse", "r2", "mase"):
+                    stat = entry["summary"][name][metric]
+                    assert np.isfinite(stat["mean"]), f"{target} {hours} {name} {metric}"
+                    assert np.isfinite(stat["std"]), f"{target} {hours} {name} {metric}"
+            assert entry["summary"]["seasonal_naive"]["mase"]["mean"] == pytest.approx(1.0)
 
 
 def test_anomaly_detector_reports_untrained_state():

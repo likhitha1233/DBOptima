@@ -147,17 +147,24 @@ class EnhancedResourcePredictor:
                 min_samples_split=config['min_samples_split'],
                 min_samples_leaf=config['min_samples_leaf'],
                 random_state=RANDOM_STATE,
-                n_jobs=-1
+                n_jobs=1  # single thread: identical results on every run
             )
         if config['type'] == 'ridge':
             return Ridge(alpha=config['alpha'], solver=config['solver'])
         return LinearRegression()
 
     def load_large_training_dataset(self, days_back: int = 30) -> pd.DataFrame:
-        """Load training dataset from database_metrics, ordered by time."""
+        """Load training dataset from database_metrics, ordered by time.
+
+        The window ends at the newest stored row, not at the wall clock, so the
+        same database gives the same training rows on any day.
+        """
         try:
             with SessionLocal() as db:
-                cutoff_time = datetime.now() - timedelta(days=days_back)
+                latest = db.execute(text("SELECT MAX(timestamp) FROM database_metrics")).scalar()
+                if latest is None:
+                    raise ValueError("database_metrics is empty")
+                cutoff_time = _to_datetime(latest) - timedelta(days=days_back)
                 metrics_query = text("""
                     SELECT
                         timestamp,

@@ -1,8 +1,12 @@
 """Predictor and anomaly detector tests on synthetic series (no network)."""
 
+import json
 import os
+import subprocess
+import sys
 import tempfile
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,6 +14,8 @@ import pytest
 
 from app.ml.anomaly_detector import RealTimeAnomalyDetector
 from app.ml.enhanced_predictor import EnhancedResourcePredictor
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def make_raw(hours=240, seed=7):
@@ -148,6 +154,33 @@ def test_anomaly_detector_flags_spike_after_training():
     spike = detector.detect_anomalies({"cpu_usage": 95.0})
     assert spike["has_anomalies"] is True
     assert any(item["metric"] == "cpu_usage" for item in spike["anomalies"])
+
+
+def _seed_and_train(folder):
+    """Seed a fresh SQLite file and train on it in child processes."""
+    folder.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["DB_NAME"] = str(folder / "demo.db")
+    env["MODELS_DIR"] = str(folder / "models")
+    report = folder / "training_metrics.json"
+    for command in (
+        [sys.executable, "scripts/seed_demo_data.py", "--reset"],
+        [sys.executable, "-m", "app.ml.train", "--report", str(report)],
+    ):
+        result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(report.read_text(encoding="utf-8"))
+
+
+def test_two_seeded_runs_give_identical_training_metrics(tmp_path):
+    first = _seed_and_train(tmp_path / "first")
+    second = _seed_and_train(tmp_path / "second")
+    assert first["rows_loaded"] == second["rows_loaded"] == 1009
+    for target in ("cpu_usage", "memory_usage", "disk_usage"):
+        for metric in ("train_r2", "test_r2", "test_mae", "test_rmse"):
+            a = first["target_metrics"][target][metric]
+            b = second["target_metrics"][target][metric]
+            assert a == b, f"{target} {metric}: {a} != {b}"
 
 
 def test_anomaly_detector_reports_untrained_state():

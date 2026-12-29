@@ -100,7 +100,10 @@ Trains `EnhancedResourcePredictor` on the seeded `database_metrics` rows
 (`reports/training_metrics.json`). Split: first 80% of rows for training, last
 20% for testing, in time order, no shuffling, `random_state=42`. Lag and
 rolling features use only earlier rows, and each target never uses a feature
-that contains its own current value.
+that contains its own current value. Each target is also compared with two
+baselines on the same test rows: persistence (the previous actual value) and a
+moving average of the previous 6 actual values. Both baselines use only earlier
+rows, so they are known at prediction time.
 
 The seed script ends its series at the fixed default end time
 `2026-12-27T00:00:00`, and the training window ends at the newest stored row,
@@ -113,12 +116,36 @@ R2 is `1 - SSE/SST` on the test rows. If the test rows have almost no variance
 are small, so read MAE and RMSE next to R2.
 
 <!-- BEGIN_TRAINING_TABLE -->
-| Target | Model | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |
+| Target | Method | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `cpu_usage` | gradient_boosting | 1.000 | 0.906 | 2.152 | 2.787 | 807 | 202 |
-| `disk_usage` | ridge | 0.998 | 0.161 | 0.870 | 0.987 | 807 | 202 |
-| `memory_usage` | random_forest | 0.986 | 0.885 | 1.125 | 1.451 | 807 | 202 |
+| `cpu_usage` | model (gradient_boosting) | 1.000 | 0.906 | 2.152 | 2.787 | 807 | 202 |
+| `cpu_usage` | persistence (previous value) | - | 0.899 | 2.292 | 2.888 | - | 202 |
+| `cpu_usage` | moving average (6) | - | 0.924 | 2.056 | 2.499 | - | 202 |
+| `disk_usage` | model (ridge) | 0.998 | 0.161 | 0.870 | 0.987 | 807 | 202 |
+| `disk_usage` | persistence (previous value) | - | 0.922 | 0.243 | 0.300 | - | 202 |
+| `disk_usage` | moving average (6) | - | 0.955 | 0.185 | 0.229 | - | 202 |
+| `memory_usage` | model (random_forest) | 0.986 | 0.885 | 1.125 | 1.451 | 807 | 202 |
+| `memory_usage` | persistence (previous value) | - | 0.913 | 1.012 | 1.265 | - | 202 |
+| `memory_usage` | moving average (6) | - | 0.927 | 0.939 | 1.156 | - | 202 |
 <!-- END_TRAINING_TABLE -->
+
+On this seeded data set the baselines are strong, and two of the three models
+lose to them:
+
+- `cpu_usage`: the gradient boosting model beats persistence on all three
+  metrics, but it is worse than the moving-average baseline on all three
+  (test R2 0.906 against 0.924, MAE 2.152 against 2.056, RMSE 2.787 against
+  2.499).
+- `disk_usage`: the ridge model loses to persistence and to the moving average
+  on all three metrics. Its train R2 is 0.998, but its test R2 is 0.161 against
+  0.922 for persistence and 0.955 for the moving average. It fits the training
+  rows and does not generalize.
+- `memory_usage`: the random forest model loses to persistence and to the
+  moving average on all three metrics (test R2 0.885 against 0.913 and 0.927).
+
+The tables in this README are filled by `scripts/update_readme_tables.py`. If
+you change the seed or the split, re-run training and then the script, and
+check these sentences again.
 
 ### Evaluation on a seeded series (`python scripts/evaluate_models.py`)
 
@@ -235,12 +262,13 @@ ruff check --select F821,F811,E9 .
 pytest -q
 ```
 
-`pytest -q` runs 106 tests without external network access: route smoke tests on
+`pytest -q` runs 107 tests without external network access: route smoke tests on
 SQLite with seeded rows, authentication (401/403/200, public routes,
 `DISABLE_AUTH`, `TRUST_PROXY_HEADERS`, hashed keys, rate limiter), SQL
 identifier validation and injection rejection, config defaults, predictor and
 anomaly-detector tests, a test that two seeded and trained runs on fresh
-SQLite files give identical metrics, and a Streamlit `AppTest` that starts a
+SQLite files give identical metrics, a test that the training report has
+baseline rows for every target, and a Streamlit `AppTest` that starts a
 local uvicorn server and checks that the dashboard sends
 `Authorization: Bearer`. The same two commands run in GitHub Actions
 (`.github/workflows/ci.yml`, Python 3.12).

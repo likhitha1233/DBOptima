@@ -1,6 +1,6 @@
 {
   "command": "python -m app.ml.train",
-  "generated_at": "2026-12-29T10:08:30",
+  "generated_at": "2026-12-29T12:37:34",
   "database": "sqlite (dbms_demo.db)",
   "days_back": 30,
   "rows_loaded": 1009,
@@ -22,7 +22,21 @@
       "train_mae": 0.00670175137644849,
       "test_mae": 2.152419154323182,
       "train_rmse": 0.00799586841048841,
-      "test_rmse": 2.7868401132999048
+      "test_rmse": 2.7868401132999048,
+      "baselines": {
+        "persistence": {
+          "description": "previous actual value",
+          "mae": 2.292148514851485,
+          "rmse": 2.887756921834655,
+          "r2": 0.899174840287927
+        },
+        "moving_average_6": {
+          "description": "mean of the previous 6 actual values",
+          "mae": 2.0555775577557758,
+          "rmse": 2.4994939779962673,
+          "r2": 0.9244643725516851
+        }
+      }
     },
     "memory_usage": {
       "model_type": "random_forest",
@@ -34,7 +48,21 @@
       "train_mae": 0.40107956895886093,
       "test_mae": 1.12531528684487,
       "train_rmse": 0.5177182560600021,
-      "test_rmse": 1.4506223016004403
+      "test_rmse": 1.4506223016004403,
+      "baselines": {
+        "persistence": {
+          "description": "previous actual value",
+          "mae": 1.0121633663366334,
+          "rmse": 1.2652764559182272,
+          "r2": 0.9126094659023956
+        },
+        "moving_average_6": {
+          "description": "mean of the previous 6 actual values",
+          "mae": 0.939116336633663,
+          "rmse": 1.1557699004749102,
+          "r2": 0.9270817394700966
+        }
+      }
     },
     "disk_usage": {
       "model_type": "ridge",
@@ -46,7 +74,21 @@
       "train_mae": 0.16021129379303511,
       "test_mae": 0.8700591239407164,
       "train_rmse": 0.2000591989785656,
-      "test_rmse": 0.9866619845455172
+      "test_rmse": 0.9866619845455172,
+      "baselines": {
+        "persistence": {
+          "description": "previous actual value",
+          "mae": 0.24252970297029683,
+          "rmse": 0.30042516901587607,
+          "r2": 0.9222221294676511
+        },
+        "moving_average_6": {
+          "description": "mean of the previous 6 actual values",
+          "mae": 0.184615511551155,
+          "rmse": 0.22948364936206767,
+          "r2": 0.9546176568409415
+        }
+      }
     }
   },
   "models_saved_to": "models",

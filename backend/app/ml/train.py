@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Train the enhanced resource predictor from database_metrics.
+"""Train the resource predictor and run the rolling-origin h-step evaluation.
 
 Usage (from the repository root):
     python -m app.ml.train
     python -m app.ml.train --days 14 --models-dir models
 
 Trains the project's EnhancedResourcePredictor on the rows stored in the
-configured database (SQLite by default), uses a chronological holdout (last
-20% of rows, no shuffling) and a fixed random state, prints the holdout
-metrics and writes reports/training_metrics.json.
+configured database (SQLite by default), saves the live models, and evaluates
+the project's model types for 1, 6 and 24 hours ahead with chronological
+rolling-origin folds. The evaluation uses only past values as features and the
+same rows for the models and the baselines (persistence, seasonal naive,
+moving average). Results are the mean and standard deviation over folds.
+Writes reports/training_metrics.json.
 
 Prepare data first with:  python scripts/seed_demo_data.py
 """
@@ -31,11 +34,11 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
 import numpy as np  # noqa: E402
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
 from app.core.database import create_tables, initialize_database  # noqa: E402
 from app.ml.enhanced_predictor import RANDOM_STATE, EnhancedResourcePredictor  # noqa: E402
+from app.ml.forecast import evaluate_forecast  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("app.ml.train")
@@ -49,32 +52,14 @@ def _display_path(path: Path) -> str:
         return str(path)
 
 
-def baseline_metrics(df, target, test_samples):
-    """Score two baselines on the model's test rows (the last 20% of rows).
-
-    The baselines are read from the lag-1 and rolling-mean-6 feature columns:
-    the previous actual value and the mean of the previous 6 actual values.
-    Both use only earlier rows, and the rows are the same test rows the model
-    is scored on.
-    """
-    y_test = df[target].iloc[-test_samples:]
-    out = {}
-    for name, column, description in (
-        ("persistence", f"{target}_lag_1", "previous actual value"),
-        ("moving_average_6", f"{target}_rolling_mean_6", "mean of the previous 6 actual values"),
-    ):
-        predicted = df[column].iloc[-test_samples:]
-        out[name] = {
-            "description": description,
-            "mae": float(mean_absolute_error(y_test, predicted)),
-            "rmse": float(np.sqrt(mean_squared_error(y_test, predicted))),
-            "r2": float(r2_score(y_test, predicted)),
-        }
-    return out
+def _cell(stat):
+    if stat["mean"] is None or stat["std"] is None:
+        return "-"
+    return f"{stat['mean']:.3f} ± {stat['std']:.3f}"
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train the DBOptima resource predictor.")
+    parser = argparse.ArgumentParser(description="Train and evaluate the DBOptima resource predictor.")
     parser.add_argument("--days", type=int, default=30, help="Use rows from the last N days (default 30).")
     parser.add_argument(
         "--models-dir",
@@ -88,7 +73,7 @@ def main():
     )
     args = parser.parse_args()
 
-    # Fixed seed for reproducible training.
+    # Fixed seed for reproducible training and evaluation.
     random.seed(RANDOM_STATE)
     np.random.seed(RANDOM_STATE)
 
@@ -115,21 +100,11 @@ def main():
     predictor.current_model_version = predictor._get_latest_model_version()
     predictor.save_all_models()
 
-    targets = {}
-    for name, stats in predictor.training_stats.items():
-        targets[name] = {
-            "model_type": stats.get("model_type"),
-            "train_samples": stats.get("samples_used"),
-            "test_samples": stats.get("test_samples"),
-            "features_count": len(stats.get("features_used", [])),
-            "train_r2": stats.get("train_r2"),
-            "test_r2": stats.get("test_r2"),
-            "train_mae": stats.get("train_mae"),
-            "test_mae": stats.get("test_mae"),
-            "train_rmse": stats.get("train_rmse"),
-            "test_rmse": stats.get("test_rmse"),
-            "baselines": baseline_metrics(df, name, int(stats["test_samples"])),
-        }
+    try:
+        evaluation = evaluate_forecast(df, interval_minutes=None)
+    except ValueError as exc:
+        print(f"ERROR: forecast evaluation failed: {exc}")
+        sys.exit(1)
 
     report = {
         "command": "python -m app.ml.train",
@@ -137,33 +112,51 @@ def main():
         "database": db_info,
         "days_back": args.days,
         "rows_loaded": int(len(df)),
-        "targets": sorted(targets.keys()),
-        "split": "chronological holdout: first 80% of rows train, last 20% test, no shuffling",
-        "random_state": RANDOM_STATE,
-        "target_metrics": targets,
         "models_saved_to": _display_path(predictor.models_dir),
         "model_version": predictor.current_model_version,
     }
+    report.update(evaluation)
 
     report_path = Path(args.report)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     with open(report_path, "w") as f:
         json.dump(report, f, indent=2)
 
-    print("=" * 86)
-    print("DBOptima predictor training (SYNTHETIC data if you seeded the demo database)")
-    print("=" * 86)
-    print(f"Database: {db_info}   Rows loaded: {len(df)}   Days back: {args.days}")
-    print(f"Split: {report['split']}   random_state={RANDOM_STATE}")
-    header = f"{'target':<14} {'model':<18} {'train_R2':>9} {'test_R2':>9} {'test_MAE':>9} {'test_RMSE':>10} {'train_n':>8} {'test_n':>7}"
-    print(header)
-    print("-" * len(header))
-    for name in report["targets"]:
-        m = targets[name]
-        print(
-            f"{name:<14} {str(m['model_type']):<18} {m['train_r2']:>9.3f} {m['test_r2']:>9.3f} "
-            f"{m['test_mae']:>9.3f} {m['test_rmse']:>10.3f} {int(m['train_samples']):>8} {int(m['test_samples']):>7}"
-        )
+    print("=" * 100)
+    print("DBOptima predictor training and h-step forecast evaluation")
+    print("(SYNTHETIC data if you seeded the demo database)")
+    print("=" * 100)
+    print(
+        f"Database: {db_info}   Rows loaded: {len(df)}   Days back: {args.days}   "
+        f"Sampling interval: {report['sampling_interval_minutes']:g} min"
+    )
+    print(
+        f"Horizons: {report['horizons_hours']} hours -> steps {report['horizon_steps']}   "
+        f"Folds: {report['n_folds']}   random_state={report['random_state']}"
+    )
+    print("Protocol: expanding training window, chronological folds; features use past rows only.")
+    print("Metrics are mean ± std over folds. MASE = MAE / seasonal-naive MAE.")
+    for hours in report["horizons_hours"]:
+        print("-" * 100)
+        print(f"Horizon {hours} hour(s)")
+        header = f"{'target':<14} {'method':<32} {'MAE':>17} {'RMSE':>17} {'R2':>17} {'MASE':>17}"
+        print(header)
+        for target in report["targets"]:
+            entry = report["results"][target][str(hours)]
+            rows = [
+                (f"model ({entry['model_type']})", "model"),
+                ("persistence", "persistence"),
+                ("seasonal naive (24 h earlier)", "seasonal_naive"),
+                ("moving average (6)", "moving_average"),
+            ]
+            for label, method in rows:
+                summary = entry["summary"][method]
+                print(
+                    f"{target:<14} {label:<32} {_cell(summary['mae']):>17} "
+                    f"{_cell(summary['rmse']):>17} {_cell(summary['r2']):>17} "
+                    f"{_cell(summary['mase']):>17}"
+                )
+    print("-" * 100)
     print(f"Models saved to: {predictor.models_dir} (version v{predictor.current_model_version})")
     print(f"Report written to: {report_path}")
 

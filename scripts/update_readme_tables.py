@@ -5,10 +5,9 @@ Usage (from the repository root):
     python scripts/update_readme_tables.py
 
 Markers in README.md (keep them when you edit the README):
-    <!-- BEGIN_ROUTES_TABLE --> ... <!-- END_ROUTES_TABLE -->      from docs/API.md
-    <!-- BEGIN_TRAINING_TABLE --> ... <!-- END_TRAINING_TABLE -->  from reports/training_metrics.json
-    <!-- BEGIN_EVALUATION_TABLE --> ... <!-- END_EVALUATION_TABLE --> from reports/model_evaluation.json
-    <!-- BEGIN_ANOMALY_TABLE --> ... <!-- END_ANOMALY_TABLE -->    from reports/model_evaluation.json
+    <!-- BEGIN_ROUTES_TABLE --> ... <!-- END_ROUTES_TABLE -->         from docs/API.md
+    <!-- BEGIN_FORECAST_TABLES --> ... <!-- END_FORECAST_TABLES -->   from reports/training_metrics.json
+    <!-- BEGIN_ANOMALY_TABLE --> ... <!-- END_ANOMALY_TABLE -->       from reports/model_evaluation.json
 """
 
 import json
@@ -49,48 +48,37 @@ def routes_table():
     return "\n".join(table)
 
 
-def training_table():
+def _fmt(stat):
+    if stat.get("mean") is None or stat.get("std") is None:
+        return "-"
+    return f"{stat['mean']:.3f} ± {stat['std']:.3f}"
+
+
+def forecast_tables():
     data = json.loads((REPORTS / "training_metrics.json").read_text(encoding="utf-8"))
-    rows = [
-        "| Target | Method | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
-    ]
-    for target in sorted(data["target_metrics"]):
-        m = data["target_metrics"][target]
-        test_rows = int(m["test_samples"])
-        rows.append(
-            f"| `{target}` | model ({m['model_type']}) | {m['train_r2']:.3f} | {m['test_r2']:.3f} | "
-            f"{m['test_mae']:.3f} | {m['test_rmse']:.3f} | {int(m['train_samples'])} | {test_rows} |"
-        )
-        for name, label in (
-            ("persistence", "persistence (previous value)"),
-            ("moving_average_6", "moving average (6)"),
-        ):
-            b = m["baselines"][name]
-            rows.append(
-                f"| `{target}` | {label} | - | {b['r2']:.3f} | {b['mae']:.3f} | {b['rmse']:.3f} | - | {test_rows} |"
-            )
-    return "\n".join(rows)
-
-
-def evaluation_table():
-    data = json.loads((REPORTS / "model_evaluation.json").read_text(encoding="utf-8"))
-    rows = [
-        "| Target | Method | MAE | RMSE | R2 |",
-        "| --- | --- | --- | --- | --- |",
-    ]
-    for target in data["predictor"]["targets"]:
-        entry = data["predictor"]["results"][target]
-        methods = [
-            (f"enhanced_predictor ({entry['model_type']})", entry["model"]),
-            ("persistence", entry["persistence_baseline"]),
-            ("moving average (6)", entry["moving_average_baseline"]),
-        ]
-        for label, metric in methods:
-            rows.append(
-                f"| `{target}` | {label} | {metric['mae']:.3f} | {metric['rmse']:.3f} | {metric['r2']:.3f} |"
-            )
-    return "\n".join(rows)
+    lines = []
+    for hours in data["horizons_hours"]:
+        label = "hour" if int(hours) == 1 else "hours"
+        lines.append(f"#### Horizon {hours} {label}")
+        lines.append("")
+        lines.append("| Target | Method | MAE | RMSE | R2 | MASE |")
+        lines.append("| --- | --- | --- | --- | --- | --- |")
+        for target in sorted(data["targets"]):
+            entry = data["results"][target][str(hours)]
+            methods = [
+                (f"model ({entry['model_type']})", "model"),
+                ("persistence", "persistence"),
+                ("seasonal naive (24 h earlier)", "seasonal_naive"),
+                ("moving average (6)", "moving_average"),
+            ]
+            for label_method, key in methods:
+                summary = entry["summary"][key]
+                lines.append(
+                    f"| `{target}` | {label_method} | {_fmt(summary['mae'])} | "
+                    f"{_fmt(summary['rmse'])} | {_fmt(summary['r2'])} | {_fmt(summary['mase'])} |"
+                )
+        lines.append("")
+    return "\n".join(lines).rstrip()
 
 
 def anomaly_table():
@@ -111,11 +99,11 @@ def main():
         raise SystemExit("README.md not found")
     text = README.read_text(encoding="utf-8")
     text = replace_block(text, "ROUTES_TABLE", routes_table())
-    text = replace_block(text, "TRAINING_TABLE", training_table())
-    text = replace_block(text, "EVALUATION_TABLE", evaluation_table())
+    text = replace_block(text, "FORECAST_TABLES", forecast_tables())
     text = replace_block(text, "ANOMALY_TABLE", anomaly_table())
     README.write_text(text, encoding="utf-8")
     print("README.md tables updated from docs/API.md and reports/*.json")
+    return 0
 
 
 if __name__ == "__main__":

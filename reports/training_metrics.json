@@ -1,96 +1,895 @@
 {
   "command": "python -m app.ml.train",
-  "generated_at": "2026-12-29T12:37:34",
+  "generated_at": "2026-12-29T14:21:59",
   "database": "sqlite (dbms_demo.db)",
   "days_back": 30,
   "rows_loaded": 1009,
+  "models_saved_to": "models",
+  "model_version": 1,
+  "sampling_interval_minutes": 10.0,
+  "steps_per_hour": 6.0,
+  "horizons_hours": [
+    1,
+    6,
+    24
+  ],
+  "horizon_steps": {
+    "1": 6,
+    "6": 36,
+    "24": 144
+  },
+  "n_folds": 5,
+  "folds": [
+    {
+      "fold": 1,
+      "test_origin_start": 504,
+      "test_origin_end": 575,
+      "test_rows": 72
+    },
+    {
+      "fold": 2,
+      "test_origin_start": 576,
+      "test_origin_end": 647,
+      "test_rows": 72
+    },
+    {
+      "fold": 3,
+      "test_origin_start": 648,
+      "test_origin_end": 720,
+      "test_rows": 73
+    },
+    {
+      "fold": 4,
+      "test_origin_start": 721,
+      "test_origin_end": 792,
+      "test_rows": 72
+    },
+    {
+      "fold": 5,
+      "test_origin_start": 793,
+      "test_origin_end": 864,
+      "test_rows": 72
+    }
+  ],
+  "feature_columns": [
+    "cpu_usage_lag_1",
+    "cpu_usage_lag_2",
+    "cpu_usage_lag_day",
+    "cpu_usage_rolling_mean_6",
+    "cpu_usage_rolling_mean_144",
+    "cpu_usage_rolling_std_6",
+    "memory_usage_lag_1",
+    "memory_usage_lag_2",
+    "memory_usage_lag_day",
+    "memory_usage_rolling_mean_6",
+    "memory_usage_rolling_mean_144",
+    "memory_usage_rolling_std_6",
+    "disk_usage_lag_1",
+    "disk_usage_lag_2",
+    "disk_usage_lag_day",
+    "disk_usage_rolling_mean_6",
+    "disk_usage_rolling_mean_144",
+    "disk_usage_rolling_std_6",
+    "connections_lag_1",
+    "connections_lag_2",
+    "connections_lag_day",
+    "connections_rolling_mean_6",
+    "connections_rolling_mean_144",
+    "connections_rolling_std_6",
+    "queries_per_second_lag_1",
+    "queries_per_second_lag_2",
+    "queries_per_second_lag_day",
+    "queries_per_second_rolling_mean_6",
+    "queries_per_second_rolling_mean_144",
+    "queries_per_second_rolling_std_6",
+    "slow_queries_lag_1",
+    "slow_queries_lag_2",
+    "slow_queries_lag_day",
+    "slow_queries_rolling_mean_6",
+    "slow_queries_rolling_mean_144",
+    "slow_queries_rolling_std_6",
+    "target_hour_sin",
+    "target_hour_cos",
+    "target_day_sin",
+    "target_day_cos"
+  ],
   "targets": [
     "cpu_usage",
-    "disk_usage",
-    "memory_usage"
+    "memory_usage",
+    "disk_usage"
   ],
-  "split": "chronological holdout: first 80% of rows train, last 20% test, no shuffling",
+  "methods": {
+    "model": "project predictor model (one fit per fold and horizon)",
+    "persistence": "value at the forecast origin",
+    "seasonal_naive": "value 24 hours before the target time",
+    "moving_average": "mean of the previous 6 observations up to the forecast origin"
+  },
+  "baselines": [
+    "persistence",
+    "seasonal_naive",
+    "moving_average"
+  ],
   "random_state": 42,
-  "target_metrics": {
+  "results": {
     "cpu_usage": {
-      "model_type": "gradient_boosting",
-      "train_samples": 807,
-      "test_samples": 202,
-      "features_count": 44,
-      "train_r2": 0.9999995787191317,
-      "test_r2": 0.906098666938047,
-      "train_mae": 0.00670175137644849,
-      "test_mae": 2.152419154323182,
-      "train_rmse": 0.00799586841048841,
-      "test_rmse": 2.7868401132999048,
-      "baselines": {
-        "persistence": {
-          "description": "previous actual value",
-          "mae": 2.292148514851485,
-          "rmse": 2.887756921834655,
-          "r2": 0.899174840287927
-        },
-        "moving_average_6": {
-          "description": "mean of the previous 6 actual values",
-          "mae": 2.0555775577557758,
-          "rmse": 2.4994939779962673,
-          "r2": 0.9244643725516851
+      "1": {
+        "model_type": "gradient_boosting",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 2.035460957924466,
+              "std": 0.2565823452791866
+            },
+            "rmse": {
+              "mean": 2.562538521823161,
+              "std": 0.30953195255556426
+            },
+            "r2": {
+              "mean": 0.9487800296551889,
+              "std": 0.015101257179353516
+            },
+            "mase": {
+              "mean": 0.9028924803406861,
+              "std": 0.06412021172550553
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 3.6018430745814305,
+              "std": 0.091867387117572
+            },
+            "rmse": {
+              "mean": 4.344091104705635,
+              "std": 0.10338303068744163
+            },
+            "r2": {
+              "mean": 0.855843005604212,
+              "std": 0.012256270466493689
+            },
+            "mase": {
+              "mean": 1.608427158012883,
+              "std": 0.09688067972409509
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 2.250127701674277,
+              "std": 0.18478205755657023
+            },
+            "rmse": {
+              "mean": 2.8784239763418906,
+              "std": 0.2557886935011638
+            },
+            "r2": {
+              "mean": 0.9359659647029062,
+              "std": 0.014321229145735255
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 4.388215886605783,
+              "std": 0.07682448385974636
+            },
+            "rmse": {
+              "mean": 5.144260891319302,
+              "std": 0.07397781134590946
+            },
+            "r2": {
+              "mean": 0.7982233372858151,
+              "std": 0.009868637145204142
+            },
+            "mase": {
+              "mean": 1.9640881462352475,
+              "std": 0.17155342808302118
+            }
+          }
+        }
+      },
+      "6": {
+        "model_type": "gradient_boosting",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 2.4645809750810153,
+              "std": 0.8607597632363452
+            },
+            "rmse": {
+              "mean": 3.147828599274844,
+              "std": 0.9850606430672639
+            },
+            "r2": {
+              "mean": 0.8529882386294304,
+              "std": 0.15944280114914675
+            },
+            "mase": {
+              "mean": 0.9498373403889608,
+              "std": 0.06922464888413041
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 15.808676293759513,
+              "std": 1.1283469153605286
+            },
+            "rmse": {
+              "mean": 17.850332055406046,
+              "std": 1.0253178396398583
+            },
+            "r2": {
+              "mean": -2.461791687542358,
+              "std": 0.5087454575124416
+            },
+            "mase": {
+              "mean": 6.768970897692482,
+              "std": 1.9689503359549951
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 2.6268920852359203,
+              "std": 1.0074840536828096
+            },
+            "rmse": {
+              "mean": 3.2854876334474183,
+              "std": 1.1538674658751003
+            },
+            "r2": {
+              "mean": 0.8335090820653063,
+              "std": 0.19170245748968542
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 16.57099216768138,
+              "std": 1.2088132654232497
+            },
+            "rmse": {
+              "mean": 18.655626231629782,
+              "std": 1.1082754697919466
+            },
+            "r2": {
+              "mean": -2.7778233903209824,
+              "std": 0.535640738216758
+            },
+            "mase": {
+              "mean": 7.098288587233564,
+              "std": 2.071808709222805
+            }
+          }
+        }
+      },
+      "24": {
+        "model_type": "gradient_boosting",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 3.1829043067308214,
+              "std": 1.5980294954667065
+            },
+            "rmse": {
+              "mean": 3.8155244262161845,
+              "std": 1.5943157684385554
+            },
+            "r2": {
+              "mean": 0.6271683190207233,
+              "std": 0.38519189722672564
+            },
+            "mase": {
+              "mean": 0.9309549429285525,
+              "std": 0.10464441844167921
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 3.303692694063927,
+              "std": 1.3499302177975734
+            },
+            "rmse": {
+              "mean": 4.037548671011457,
+              "std": 1.4665818634902854
+            },
+            "r2": {
+              "mean": 0.6067674955310363,
+              "std": 0.38097742475267393
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 3.303692694063927,
+              "std": 1.3499302177975734
+            },
+            "rmse": {
+              "mean": 4.037548671011457,
+              "std": 1.4665818634902854
+            },
+            "r2": {
+              "mean": 0.6067674955310363,
+              "std": 0.38097742475267393
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 3.2658139586504307,
+              "std": 1.3761296580203488
+            },
+            "rmse": {
+              "mean": 3.866167985842605,
+              "std": 1.4727880363051618
+            },
+            "r2": {
+              "mean": 0.632577031608888,
+              "std": 0.3611994964840935
+            },
+            "mase": {
+              "mean": 0.9873012040988153,
+              "std": 0.09619949696990679
+            }
+          }
         }
       }
     },
     "memory_usage": {
-      "model_type": "random_forest",
-      "train_samples": 807,
-      "test_samples": 202,
-      "features_count": 45,
-      "train_r2": 0.9864595681888181,
-      "test_r2": 0.8851311588232504,
-      "train_mae": 0.40107956895886093,
-      "test_mae": 1.12531528684487,
-      "train_rmse": 0.5177182560600021,
-      "test_rmse": 1.4506223016004403,
-      "baselines": {
-        "persistence": {
-          "description": "previous actual value",
-          "mae": 1.0121633663366334,
-          "rmse": 1.2652764559182272,
-          "r2": 0.9126094659023956
-        },
-        "moving_average_6": {
-          "description": "mean of the previous 6 actual values",
-          "mae": 0.939116336633663,
-          "rmse": 1.1557699004749102,
-          "r2": 0.9270817394700966
+      "1": {
+        "model_type": "random_forest",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 0.973329795707724,
+              "std": 0.06611116618753625
+            },
+            "rmse": {
+              "mean": 1.1907108491880887,
+              "std": 0.08580996414663497
+            },
+            "r2": {
+              "mean": 0.6730666382268213,
+              "std": 0.05492541936335983
+            },
+            "mase": {
+              "mean": 0.8376140598424806,
+              "std": 0.05548686252685251
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 1.4213219939117199,
+              "std": 0.07669010597839614
+            },
+            "rmse": {
+              "mean": 1.7790533890184672,
+              "std": 0.10956115823270514
+            },
+            "r2": {
+              "mean": 0.27121930841911823,
+              "std": 0.10327611663138256
+            },
+            "mase": {
+              "mean": 1.2313728392515877,
+              "std": 0.160002231051531
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 1.1680337138508372,
+              "std": 0.12027523882196525
+            },
+            "rmse": {
+              "mean": 1.4737588791711382,
+              "std": 0.15106906100723244
+            },
+            "r2": {
+              "mean": 0.4946821384052947,
+              "std": 0.11630045256076234
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 1.5522593417047186,
+              "std": 0.04508677302809451
+            },
+            "rmse": {
+              "mean": 1.8848693251898225,
+              "std": 0.05609784372155908
+            },
+            "r2": {
+              "mean": 0.18605563487552318,
+              "std": 0.054180349041871405
+            },
+            "mase": {
+              "mean": 1.3441406989367628,
+              "std": 0.15482325817365672
+            }
+          }
+        }
+      },
+      "6": {
+        "model_type": "random_forest",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 1.055921615227508,
+              "std": 0.12714178248611244
+            },
+            "rmse": {
+              "mean": 1.2999092748416807,
+              "std": 0.1452259624939948
+            },
+            "r2": {
+              "mean": 0.9044004163066173,
+              "std": 0.022634093999210333
+            },
+            "mase": {
+              "mean": 0.8853306893464982,
+              "std": 0.05115282137411252
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 5.45747397260274,
+              "std": 0.09158158693289413
+            },
+            "rmse": {
+              "mean": 6.136039850753798,
+              "std": 0.04810923998530634
+            },
+            "r2": {
+              "mean": -1.0957522816693692,
+              "std": 0.0745298204221878
+            },
+            "mase": {
+              "mean": 4.61899782816202,
+              "std": 0.40975034644803005
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 1.1903741628614917,
+              "std": 0.1027978409993406
+            },
+            "rmse": {
+              "mean": 1.5104159444539067,
+              "std": 0.13514408190844487
+            },
+            "r2": {
+              "mean": 0.8719888422993384,
+              "std": 0.02207526245000299
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 5.700132794266869,
+              "std": 0.10541846820493116
+            },
+            "rmse": {
+              "mean": 6.3874750572853,
+              "std": 0.06386453048332125
+            },
+            "r2": {
+              "mean": -1.2707083311367904,
+              "std": 0.07365997702938762
+            },
+            "mase": {
+              "mean": 4.822195355625171,
+              "std": 0.4039756240181322
+            }
+          }
+        }
+      },
+      "24": {
+        "model_type": "random_forest",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 0.9490010482129492,
+              "std": 0.10369945636131447
+            },
+            "rmse": {
+              "mean": 1.189109192151111,
+              "std": 0.11783150630372373
+            },
+            "r2": {
+              "mean": 0.7433305734778619,
+              "std": 0.051942932228314406
+            },
+            "mase": {
+              "mean": 0.7665389248341151,
+              "std": 0.08343388189861259
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 1.2443048706240487,
+              "std": 0.12100895242094625
+            },
+            "rmse": {
+              "mean": 1.5397542136311406,
+              "std": 0.1380450805119451
+            },
+            "r2": {
+              "mean": 0.56349485073597,
+              "std": 0.1057609379466413
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 1.2443048706240487,
+              "std": 0.12100895242094625
+            },
+            "rmse": {
+              "mean": 1.5397542136311406,
+              "std": 0.1380450805119451
+            },
+            "r2": {
+              "mean": 0.56349485073597,
+              "std": 0.1057609379466413
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 1.0999095700152206,
+              "std": 0.12936691536493933
+            },
+            "rmse": {
+              "mean": 1.333414447742372,
+              "std": 0.13967572918991827
+            },
+            "r2": {
+              "mean": 0.6776322454251557,
+              "std": 0.06298700731275352
+            },
+            "mase": {
+              "mean": 0.8868702183432324,
+              "std": 0.09160872861715648
+            }
+          }
         }
       }
     },
     "disk_usage": {
-      "model_type": "ridge",
-      "train_samples": 807,
-      "test_samples": 202,
-      "features_count": 46,
-      "train_r2": 0.9976931980671063,
-      "test_r2": 0.16108065127700388,
-      "train_mae": 0.16021129379303511,
-      "test_mae": 0.8700591239407164,
-      "train_rmse": 0.2000591989785656,
-      "test_rmse": 0.9866619845455172,
-      "baselines": {
-        "persistence": {
-          "description": "previous actual value",
-          "mae": 0.24252970297029683,
-          "rmse": 0.30042516901587607,
-          "r2": 0.9222221294676511
-        },
-        "moving_average_6": {
-          "description": "mean of the previous 6 actual values",
-          "mae": 0.184615511551155,
-          "rmse": 0.22948364936206767,
-          "r2": 0.9546176568409415
+      "1": {
+        "model_type": "ridge",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 0.18817788559737175,
+              "std": 0.005166559285703939
+            },
+            "rmse": {
+              "mean": 0.22788232011199966,
+              "std": 0.007892889904711348
+            },
+            "r2": {
+              "mean": 0.7069540178475096,
+              "std": 0.017409817032400597
+            },
+            "mase": {
+              "mean": 0.07352550099159366,
+              "std": 0.0024682212499393037
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 0.23643150684931494,
+              "std": 0.012917769646719755
+            },
+            "rmse": {
+              "mean": 0.29682720231423676,
+              "std": 0.02027559966930908
+            },
+            "r2": {
+              "mean": 0.5022486810236136,
+              "std": 0.05729927122225391
+            },
+            "mase": {
+              "mean": 0.09239118011988919,
+              "std": 0.005583118167388777
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 2.560030898021309,
+              "std": 0.033363921481140285
+            },
+            "rmse": {
+              "mean": 2.5747277324893885,
+              "std": 0.03266570640615013
+            },
+            "r2": {
+              "mean": -36.444310133626544,
+              "std": 2.2273473469673757
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 0.20636950786402847,
+              "std": 0.010937765180370419
+            },
+            "rmse": {
+              "mean": 0.2571971094149294,
+              "std": 0.010772004295393357
+            },
+            "r2": {
+              "mean": 0.627214286225424,
+              "std": 0.017321261848332624
+            },
+            "mase": {
+              "mean": 0.08067360333251133,
+              "std": 0.005227923467079864
+            }
+          }
+        }
+      },
+      "6": {
+        "model_type": "ridge",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 0.20984258102383802,
+              "std": 0.020690482646103604
+            },
+            "rmse": {
+              "mean": 0.25486665142963777,
+              "std": 0.022644892595515127
+            },
+            "r2": {
+              "mean": 0.6345435595731496,
+              "std": 0.08437697503908474
+            },
+            "mase": {
+              "mean": 0.08182183272330605,
+              "std": 0.00802336453827419
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 0.6476266742770168,
+              "std": 0.014132553595270466
+            },
+            "rmse": {
+              "mean": 0.7017613782464552,
+              "std": 0.015181504712952558
+            },
+            "r2": {
+              "mean": -1.731539411113704,
+              "std": 0.3041680680548845
+            },
+            "mase": {
+              "mean": 0.2525573827288602,
+              "std": 0.006113788981745945
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 2.5645031582952815,
+              "std": 0.021089166520188826
+            },
+            "rmse": {
+              "mean": 2.579001929286465,
+              "std": 0.020324406491936384
+            },
+            "r2": {
+              "mean": -35.898888539132614,
+              "std": 4.079292483648974
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 0.6899420218163367,
+              "std": 0.011375305314071629
+            },
+            "rmse": {
+              "mean": 0.7213143998982053,
+              "std": 0.012829834378373624
+            },
+            "r2": {
+              "mean": -1.8819699651428092,
+              "std": 0.2776046034740669
+            },
+            "mase": {
+              "mean": 0.269056721396426,
+              "std": 0.00511532284714082
+            }
+          }
+        }
+      },
+      "24": {
+        "model_type": "ridge",
+        "features_count": 40,
+        "folds": 5,
+        "test_rows_per_fold": [
+          72,
+          72,
+          73,
+          72,
+          72
+        ],
+        "summary": {
+          "model": {
+            "mae": {
+              "mean": 0.3501686693146523,
+              "std": 0.2070772953271269
+            },
+            "rmse": {
+              "mean": 0.389874313456606,
+              "std": 0.2020742640060965
+            },
+            "r2": {
+              "mean": -0.14189724502951037,
+              "std": 1.165908352610318
+            },
+            "mase": {
+              "mean": 0.13570823837451326,
+              "std": 0.08062992355131243
+            }
+          },
+          "persistence": {
+            "mae": {
+              "mean": 2.5884169330289195,
+              "std": 0.024343169097082923
+            },
+            "rmse": {
+              "mean": 2.601716711517205,
+              "std": 0.025182817217909353
+            },
+            "r2": {
+              "mean": -37.80136698121739,
+              "std": 4.860926368899537
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "seasonal_naive": {
+            "mae": {
+              "mean": 2.5884169330289195,
+              "std": 0.024343169097082923
+            },
+            "rmse": {
+              "mean": 2.601716711517205,
+              "std": 0.025182817217909353
+            },
+            "r2": {
+              "mean": -37.80136698121739,
+              "std": 4.860926368899537
+            },
+            "mase": {
+              "mean": 1.0,
+              "std": 0.0
+            }
+          },
+          "moving_average": {
+            "mae": {
+              "mean": 2.6329569381024855,
+              "std": 0.02122383778999077
+            },
+            "rmse": {
+              "mean": 2.6411896913638357,
+              "std": 0.02129131318799504
+            },
+            "r2": {
+              "mean": -38.996194707907044,
+              "std": 5.064191797930195
+            },
+            "mase": {
+              "mean": 1.0172218438081473,
+              "std": 0.0021634314025655906
+            }
+          }
         }
       }
     }
-  },
-  "models_saved_to": "models",
-  "model_version": 2
+  }
 }

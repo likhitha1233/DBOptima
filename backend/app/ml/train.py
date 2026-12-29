@@ -31,6 +31,7 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
 import numpy as np  # noqa: E402
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
 from app.core.database import create_tables, initialize_database  # noqa: E402
@@ -46,6 +47,30 @@ def _display_path(path: Path) -> str:
         return str(path.resolve().relative_to(ROOT))
     except ValueError:
         return str(path)
+
+
+def baseline_metrics(df, target, test_samples):
+    """Score two baselines on the model's test rows (the last 20% of rows).
+
+    The baselines are read from the lag-1 and rolling-mean-6 feature columns:
+    the previous actual value and the mean of the previous 6 actual values.
+    Both use only earlier rows, and the rows are the same test rows the model
+    is scored on.
+    """
+    y_test = df[target].iloc[-test_samples:]
+    out = {}
+    for name, column, description in (
+        ("persistence", f"{target}_lag_1", "previous actual value"),
+        ("moving_average_6", f"{target}_rolling_mean_6", "mean of the previous 6 actual values"),
+    ):
+        predicted = df[column].iloc[-test_samples:]
+        out[name] = {
+            "description": description,
+            "mae": float(mean_absolute_error(y_test, predicted)),
+            "rmse": float(np.sqrt(mean_squared_error(y_test, predicted))),
+            "r2": float(r2_score(y_test, predicted)),
+        }
+    return out
 
 
 def main():
@@ -103,6 +128,7 @@ def main():
             "test_mae": stats.get("test_mae"),
             "train_rmse": stats.get("train_rmse"),
             "test_rmse": stats.get("test_rmse"),
+            "baselines": baseline_metrics(df, name, int(stats["test_samples"])),
         }
 
     report = {

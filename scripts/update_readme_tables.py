@@ -52,15 +52,24 @@ def routes_table():
 def training_table():
     data = json.loads((REPORTS / "training_metrics.json").read_text(encoding="utf-8"))
     rows = [
-        "| Target | Model | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |",
+        "| Target | Method | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for target in sorted(data["target_metrics"]):
         m = data["target_metrics"][target]
+        test_rows = int(m["test_samples"])
         rows.append(
-            f"| `{target}` | {m['model_type']} | {m['train_r2']:.3f} | {m['test_r2']:.3f} | "
-            f"{m['test_mae']:.3f} | {m['test_rmse']:.3f} | {int(m['train_samples'])} | {int(m['test_samples'])} |"
+            f"| `{target}` | model ({m['model_type']}) | {m['train_r2']:.3f} | {m['test_r2']:.3f} | "
+            f"{m['test_mae']:.3f} | {m['test_rmse']:.3f} | {int(m['train_samples'])} | {test_rows} |"
         )
+        for name, label in (
+            ("persistence", "persistence (previous value)"),
+            ("moving_average_6", "moving average (6)"),
+        ):
+            b = m["baselines"][name]
+            rows.append(
+                f"| `{target}` | {label} | - | {b['r2']:.3f} | {b['mae']:.3f} | {b['rmse']:.3f} | - | {test_rows} |"
+            )
     return "\n".join(rows)
 
 

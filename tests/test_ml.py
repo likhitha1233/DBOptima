@@ -183,6 +183,16 @@ def test_two_seeded_runs_give_identical_training_metrics(tmp_path):
             assert a == b, f"{target} {metric}: {a} != {b}"
 
 
+def test_training_report_has_baseline_rows(tmp_path):
+    report = _seed_and_train(tmp_path)
+    for target in ("cpu_usage", "memory_usage", "disk_usage"):
+        baselines = report["target_metrics"][target]["baselines"]
+        assert set(baselines) == {"persistence", "moving_average_6"}
+        for name in ("persistence", "moving_average_6"):
+            for metric in ("mae", "rmse", "r2"):
+                assert np.isfinite(baselines[name][metric]), f"{target} {name} {metric}"
+
+
 def test_anomaly_detector_reports_untrained_state():
     detector = RealTimeAnomalyDetector()
     summary = detector.get_anomaly_summary()

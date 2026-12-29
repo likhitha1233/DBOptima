@@ -18,7 +18,7 @@ service.
 | API-key authentication | Works and tested | Bearer key on all routes except `/`, `/ping`, `/health`, `/api/v1/ping`, `/api/v1/health`; fail closed by default |
 | SQLite storage | Works and tested | Default database (`DB_NAME=dbms_demo.db`); a temporary SQLite file is used in tests |
 | Synthetic demo seed | Works and tested | `scripts/seed_demo_data.py` fills `database_metrics` and `query_logs`; fixed default end time so runs repeat |
-| Resource predictor (`EnhancedResourcePredictor`) | Works and tested | Trained by `python -m app.ml.train`; chronological holdout; fixed seed |
+| Resource predictor (`EnhancedResourcePredictor`) | Works and tested | Trained by `python -m app.ml.train`; evaluated with rolling-origin 1/6/24-hour folds; fixed seed |
 | Anomaly detector (`RealTimeAnomalyDetector`) | Works, quality is weak | Runs and is tested, but it flags many false alarms on the test series (see table) |
 | Streamlit dashboard | Works and tested with AppTest | Sends the API key from `DBOPTIMA_API_KEY` or the sidebar; not reviewed in a browser |
 | Rule-based recommendations (`/api/v1/recommendations/indexes`) | Works and tested | Uses the current system metrics |
@@ -46,7 +46,7 @@ Browser / curl            Streamlit dashboard (frontend/dashboard/app.py)
             |
             +--> Monitoring: backend/app/monitoring/db_monitor.py (psutil + SQLite)
             +--> Query analysis: backend/app/analysis/query_analyzer.py
-            +--> ML: backend/app/ml/enhanced_predictor.py, anomaly_detector.py, train.py
+            +--> ML: backend/app/ml/enhanced_predictor.py, forecast.py, anomaly_detector.py, train.py
             +--> Index advice: backend/app/recommendations/index_advisor.py
 ```
 
@@ -70,8 +70,9 @@ uvicorn app.main:app --port 8000
 ```
 
 Command 3 generates an API key, fills the local SQLite file `dbms_demo.db` with
-SYNTHETIC rows, trains the predictor and writes `reports/training_metrics.json`.
-Keep the same `API_KEYS` value in the shell that runs command 4. Check it:
+SYNTHETIC rows, trains the predictor and writes the rolling-origin evaluation
+to `reports/training_metrics.json`. Keep the same `API_KEYS` value in the shell
+that runs command 4. Check it:
 
 ```bash
 curl http://127.0.0.1:8000/health
@@ -94,85 +95,134 @@ All numbers below come from commands in this repository and are stored in
 `reports/*.json`. The tables are written by `scripts/update_readme_tables.py`.
 Both data sets are SYNTHETIC.
 
-### Training (`python -m app.ml.train`)
+### Forecast evaluation (`python -m app.ml.train`)
 
-Trains `EnhancedResourcePredictor` on the seeded `database_metrics` rows
-(`reports/training_metrics.json`). Split: first 80% of rows for training, last
-20% for testing, in time order, no shuffling, `random_state=42`. Lag and
-rolling features use only earlier rows, and each target never uses a feature
-that contains its own current value. Each target is also compared with two
-baselines on the same test rows: persistence (the previous actual value) and a
-moving average of the previous 6 actual values. Both baselines use only earlier
-rows, so they are known at prediction time.
+The seeded `database_metrics` rows (`reports/training_metrics.json`) are 1009
+rows with a 10-minute sampling interval. The sampling interval is read from the
+timestamps (median gap), so 1, 6 and 24 hours are 6, 36 and 144 steps here. The
+protocol is rolling-origin with 5 chronological folds and an expanding training
+window: each fold trains on every row before its test block and scores every
+forecast origin in the block.
+
+A feature row at forecast origin `o` uses only values at indices `<= o`. It
+contains, for the target and for the other metrics (`connections`,
+`queries_per_second`, `slow_queries`), lags at 1, 2 and 24 hours and rolling
+means over the previous 6 observations and 24 hours, plus sin/cos of the hour
+and day of week of the target time. The target is the value at index `o + H`
+(`H` = horizon steps), so no value at or after the target time is a feature.
+`tests/test_ml.py::test_features_use_no_future_values` changes later rows and
+checks that earlier feature rows do not change. The models use the project's
+model types and settings: gradient boosting for `cpu_usage`, random forest for
+`memory_usage`, ridge for `disk_usage` (40 features, `random_state=42`,
+single-threaded random forest).
+
+Models and baselines are scored on exactly the same rows in each fold.
+Baselines: persistence (value at the origin), seasonal naive (value 24 hours
+before the target) and moving average (mean of the previous 6 observations up
+to the origin). Each fold gives MAE, RMSE, R2 and MASE; the tables show the
+mean ± standard deviation over the 5 folds. MASE is the fold MAE divided by
+the fold seasonal-naive MAE, so seasonal naive has MASE 1.000. At the 24-hour
+horizon seasonal naive and persistence are the same value, because the target
+time minus 24 hours is the origin.
+
+R2 is `1 - SSE/SST` inside each fold. When a test block has little variance
+(SST close to zero), R2 can become strongly negative even when MAE and RMSE
+are small, so read MAE, RMSE and MASE next to R2.
 
 The seed script ends its series at the fixed default end time
 `2026-12-27T00:00:00`, and the training window ends at the newest stored row,
-not at the clock time. A fresh clone with the default seed therefore reproduces
-the table below on any day. Pass `--end now` to `scripts/seed_demo_data.py` to
-end at the current time, or an ISO time such as `--end 2026-01-31T00:00:00`.
+not at the clock time. A fresh clone with the default seed reproduces these
+tables on any day. Pass `--end now` to `scripts/seed_demo_data.py` to end at
+the current time. Fixed seeds and single-threaded random forest make reruns
+identical (`test_two_seeded_runs_give_identical_training_metrics`).
 
-R2 is `1 - SSE/SST` on the test rows. If the test rows have almost no variance
-(SST is close to zero), R2 can become strongly negative even when MAE and RMSE
-are small, so read MAE and RMSE next to R2.
+<!-- BEGIN_FORECAST_TABLES -->
+#### Horizon 1 hour
 
-<!-- BEGIN_TRAINING_TABLE -->
-| Target | Method | Train R2 | Test R2 | Test MAE | Test RMSE | Train rows | Test rows |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `cpu_usage` | model (gradient_boosting) | 1.000 | 0.906 | 2.152 | 2.787 | 807 | 202 |
-| `cpu_usage` | persistence (previous value) | - | 0.899 | 2.292 | 2.888 | - | 202 |
-| `cpu_usage` | moving average (6) | - | 0.924 | 2.056 | 2.499 | - | 202 |
-| `disk_usage` | model (ridge) | 0.998 | 0.161 | 0.870 | 0.987 | 807 | 202 |
-| `disk_usage` | persistence (previous value) | - | 0.922 | 0.243 | 0.300 | - | 202 |
-| `disk_usage` | moving average (6) | - | 0.955 | 0.185 | 0.229 | - | 202 |
-| `memory_usage` | model (random_forest) | 0.986 | 0.885 | 1.125 | 1.451 | 807 | 202 |
-| `memory_usage` | persistence (previous value) | - | 0.913 | 1.012 | 1.265 | - | 202 |
-| `memory_usage` | moving average (6) | - | 0.927 | 0.939 | 1.156 | - | 202 |
-<!-- END_TRAINING_TABLE -->
+| Target | Method | MAE | RMSE | R2 | MASE |
+| --- | --- | --- | --- | --- | --- |
+| `cpu_usage` | model (gradient_boosting) | 2.035 ± 0.257 | 2.563 ± 0.310 | 0.949 ± 0.015 | 0.903 ± 0.064 |
+| `cpu_usage` | persistence | 3.602 ± 0.092 | 4.344 ± 0.103 | 0.856 ± 0.012 | 1.608 ± 0.097 |
+| `cpu_usage` | seasonal naive (24 h earlier) | 2.250 ± 0.185 | 2.878 ± 0.256 | 0.936 ± 0.014 | 1.000 ± 0.000 |
+| `cpu_usage` | moving average (6) | 4.388 ± 0.077 | 5.144 ± 0.074 | 0.798 ± 0.010 | 1.964 ± 0.172 |
+| `disk_usage` | model (ridge) | 0.188 ± 0.005 | 0.228 ± 0.008 | 0.707 ± 0.017 | 0.074 ± 0.002 |
+| `disk_usage` | persistence | 0.236 ± 0.013 | 0.297 ± 0.020 | 0.502 ± 0.057 | 0.092 ± 0.006 |
+| `disk_usage` | seasonal naive (24 h earlier) | 2.560 ± 0.033 | 2.575 ± 0.033 | -36.444 ± 2.227 | 1.000 ± 0.000 |
+| `disk_usage` | moving average (6) | 0.206 ± 0.011 | 0.257 ± 0.011 | 0.627 ± 0.017 | 0.081 ± 0.005 |
+| `memory_usage` | model (random_forest) | 0.973 ± 0.066 | 1.191 ± 0.086 | 0.673 ± 0.055 | 0.838 ± 0.055 |
+| `memory_usage` | persistence | 1.421 ± 0.077 | 1.779 ± 0.110 | 0.271 ± 0.103 | 1.231 ± 0.160 |
+| `memory_usage` | seasonal naive (24 h earlier) | 1.168 ± 0.120 | 1.474 ± 0.151 | 0.495 ± 0.116 | 1.000 ± 0.000 |
+| `memory_usage` | moving average (6) | 1.552 ± 0.045 | 1.885 ± 0.056 | 0.186 ± 0.054 | 1.344 ± 0.155 |
 
-On this seeded data set the baselines are strong, and two of the three models
-lose to them:
+#### Horizon 6 hours
 
-- `cpu_usage`: the gradient boosting model beats persistence on all three
-  metrics, but it is worse than the moving-average baseline on all three
-  (test R2 0.906 against 0.924, MAE 2.152 against 2.056, RMSE 2.787 against
-  2.499).
-- `disk_usage`: the ridge model loses to persistence and to the moving average
-  on all three metrics. Its train R2 is 0.998, but its test R2 is 0.161 against
-  0.922 for persistence and 0.955 for the moving average. It fits the training
-  rows and does not generalize.
-- `memory_usage`: the random forest model loses to persistence and to the
-  moving average on all three metrics (test R2 0.885 against 0.913 and 0.927).
+| Target | Method | MAE | RMSE | R2 | MASE |
+| --- | --- | --- | --- | --- | --- |
+| `cpu_usage` | model (gradient_boosting) | 2.465 ± 0.861 | 3.148 ± 0.985 | 0.853 ± 0.159 | 0.950 ± 0.069 |
+| `cpu_usage` | persistence | 15.809 ± 1.128 | 17.850 ± 1.025 | -2.462 ± 0.509 | 6.769 ± 1.969 |
+| `cpu_usage` | seasonal naive (24 h earlier) | 2.627 ± 1.007 | 3.285 ± 1.154 | 0.834 ± 0.192 | 1.000 ± 0.000 |
+| `cpu_usage` | moving average (6) | 16.571 ± 1.209 | 18.656 ± 1.108 | -2.778 ± 0.536 | 7.098 ± 2.072 |
+| `disk_usage` | model (ridge) | 0.210 ± 0.021 | 0.255 ± 0.023 | 0.635 ± 0.084 | 0.082 ± 0.008 |
+| `disk_usage` | persistence | 0.648 ± 0.014 | 0.702 ± 0.015 | -1.732 ± 0.304 | 0.253 ± 0.006 |
+| `disk_usage` | seasonal naive (24 h earlier) | 2.565 ± 0.021 | 2.579 ± 0.020 | -35.899 ± 4.079 | 1.000 ± 0.000 |
+| `disk_usage` | moving average (6) | 0.690 ± 0.011 | 0.721 ± 0.013 | -1.882 ± 0.278 | 0.269 ± 0.005 |
+| `memory_usage` | model (random_forest) | 1.056 ± 0.127 | 1.300 ± 0.145 | 0.904 ± 0.023 | 0.885 ± 0.051 |
+| `memory_usage` | persistence | 5.457 ± 0.092 | 6.136 ± 0.048 | -1.096 ± 0.075 | 4.619 ± 0.410 |
+| `memory_usage` | seasonal naive (24 h earlier) | 1.190 ± 0.103 | 1.510 ± 0.135 | 0.872 ± 0.022 | 1.000 ± 0.000 |
+| `memory_usage` | moving average (6) | 5.700 ± 0.105 | 6.387 ± 0.064 | -1.271 ± 0.074 | 4.822 ± 0.404 |
 
-The tables in this README are filled by `scripts/update_readme_tables.py`. If
-you change the seed or the split, re-run training and then the script, and
-check these sentences again.
+#### Horizon 24 hours
 
-### Evaluation on a seeded series (`python scripts/evaluate_models.py`)
+| Target | Method | MAE | RMSE | R2 | MASE |
+| --- | --- | --- | --- | --- | --- |
+| `cpu_usage` | model (gradient_boosting) | 3.183 ± 1.598 | 3.816 ± 1.594 | 0.627 ± 0.385 | 0.931 ± 0.105 |
+| `cpu_usage` | persistence | 3.304 ± 1.350 | 4.038 ± 1.467 | 0.607 ± 0.381 | 1.000 ± 0.000 |
+| `cpu_usage` | seasonal naive (24 h earlier) | 3.304 ± 1.350 | 4.038 ± 1.467 | 0.607 ± 0.381 | 1.000 ± 0.000 |
+| `cpu_usage` | moving average (6) | 3.266 ± 1.376 | 3.866 ± 1.473 | 0.633 ± 0.361 | 0.987 ± 0.096 |
+| `disk_usage` | model (ridge) | 0.350 ± 0.207 | 0.390 ± 0.202 | -0.142 ± 1.166 | 0.136 ± 0.081 |
+| `disk_usage` | persistence | 2.588 ± 0.024 | 2.602 ± 0.025 | -37.801 ± 4.861 | 1.000 ± 0.000 |
+| `disk_usage` | seasonal naive (24 h earlier) | 2.588 ± 0.024 | 2.602 ± 0.025 | -37.801 ± 4.861 | 1.000 ± 0.000 |
+| `disk_usage` | moving average (6) | 2.633 ± 0.021 | 2.641 ± 0.021 | -38.996 ± 5.064 | 1.017 ± 0.002 |
+| `memory_usage` | model (random_forest) | 0.949 ± 0.104 | 1.189 ± 0.118 | 0.743 ± 0.052 | 0.767 ± 0.083 |
+| `memory_usage` | persistence | 1.244 ± 0.121 | 1.540 ± 0.138 | 0.563 ± 0.106 | 1.000 ± 0.000 |
+| `memory_usage` | seasonal naive (24 h earlier) | 1.244 ± 0.121 | 1.540 ± 0.138 | 0.563 ± 0.106 | 1.000 ± 0.000 |
+| `memory_usage` | moving average (6) | 1.100 ± 0.129 | 1.333 ± 0.140 | 0.678 ± 0.063 | 0.887 ± 0.092 |
+<!-- END_FORECAST_TABLES -->
 
-A 720-hour synthetic series with daily and weekly seasonality, a linear trend
-and Gaussian noise (`reports/model_evaluation.json`). The project's own
-predictor is trained on the first 576 hours and scored on the last 144 hours.
-Baselines use the same test rows: persistence is the previous actual value; the
-moving average is the mean of the previous 6 actual values.
+On this seeded data set the models beat the baselines on the reported folds:
 
-<!-- BEGIN_EVALUATION_TABLE -->
-| Target | Method | MAE | RMSE | R2 |
-| --- | --- | --- | --- | --- |
-| `cpu_usage` | enhanced_predictor (gradient_boosting) | 1.978 | 2.446 | 0.972 |
-| `cpu_usage` | persistence | 3.801 | 4.445 | 0.909 |
-| `cpu_usage` | moving average (6) | 10.782 | 12.149 | 0.317 |
-| `memory_usage` | enhanced_predictor (random_forest) | 1.239 | 1.551 | 0.932 |
-| `memory_usage` | persistence | 1.928 | 2.323 | 0.848 |
-| `memory_usage` | moving average (6) | 4.443 | 5.137 | 0.255 |
-| `disk_usage` | enhanced_predictor (ridge) | 0.152 | 0.194 | 0.950 |
-| `disk_usage` | persistence | 0.196 | 0.251 | 0.915 |
-| `disk_usage` | moving average (6) | 0.175 | 0.221 | 0.934 |
-<!-- END_EVALUATION_TABLE -->
+- `cpu_usage` (gradient boosting): lower MAE and RMSE and higher R2 than
+  persistence and moving average at all three horizons. It also beats seasonal
+  naive on all three metrics at 1, 6 and 24 hours (for example at 1 hour MAE
+  2.035 against 2.250, R2 0.949 against 0.936). MASE is below 1 at all
+  horizons (0.903, 0.950, 0.931).
+- `memory_usage` (random forest): lower MAE and RMSE and higher R2 than
+  persistence, seasonal naive and moving average at all three horizons (for
+  example at 24 hours MAE 0.949 against 1.244 for persistence/seasonal naive
+  and 1.100 for moving average). MASE is below 1 at all horizons (0.838,
+  0.885, 0.767).
+- `disk_usage` (ridge): lower MAE and RMSE than all three baselines at all
+  horizons (for example at 1 hour MAE 0.188 against 0.236 for persistence and
+  0.206 for moving average). At 24 hours its mean R2 is -0.142 (folds: -2.273,
+  0.739, -0.522, 0.617, 0.729) against -37.801 for persistence/seasonal naive
+  and -38.996 for moving average: the mean R2 is negative because two folds
+  have a near-flat test block, while MAE (0.350 against 2.588) and MASE (0.136)
+  are much lower than the baselines. At 1 and 6 hours its R2 is 0.707 and
+  0.635.
 
-On this series the predictor has lower MAE and RMSE and a higher R2 than both
-baselines for all three targets.
+The tables are filled by `scripts/update_readme_tables.py`. If you change the
+seed, features or folds, re-run training and the script, and check these
+sentences again. `python -m app.ml.train` also trains and saves the live
+predictor for the API with the same model types; the numbers above come from
+the models fitted inside each evaluation fold, not from that saved file.
 
 ### Anomaly detector (`python scripts/evaluate_models.py`)
+
+`python scripts/evaluate_models.py` also runs the same forecast protocol on a
+720-hour hourly synthetic series (steps 1, 6, 24) and stores those results in
+`reports/model_evaluation.json` under `forecast`; the README tables above use
+the seeded database report, so there is one results table per horizon here.
+The anomaly evaluation below is unchanged.
 
 `RealTimeAnomalyDetector` is trained on clean CPU values and then fed the test
 part of the series in order. Twelve spikes of +35 percentage points are
@@ -262,13 +312,15 @@ ruff check --select F821,F811,E9 .
 pytest -q
 ```
 
-`pytest -q` runs 107 tests without external network access: route smoke tests on
+`pytest -q` runs 112 tests without external network access: route smoke tests on
 SQLite with seeded rows, authentication (401/403/200, public routes,
 `DISABLE_AUTH`, `TRUST_PROXY_HEADERS`, hashed keys, rate limiter), SQL
 identifier validation and injection rejection, config defaults, predictor and
-anomaly-detector tests, a test that two seeded and trained runs on fresh
-SQLite files give identical metrics, a test that the training report has
-baseline rows for every target, and a Streamlit `AppTest` that starts a
+anomaly-detector tests, a test that features are unchanged when later values
+change, a test that the rolling-origin report has 5 folds and all baselines with
+finite MAE, RMSE, R2 and MASE, a test that the report has baseline rows for
+every target and horizon, a test that two seeded and trained runs on fresh
+SQLite files give identical metrics, and a Streamlit `AppTest` that starts a
 local uvicorn server and checks that the dashboard sends
 `Authorization: Bearer`. The same two commands run in GitHub Actions
 (`.github/workflows/ci.yml`, Python 3.12).
@@ -286,8 +338,8 @@ python scripts/update_readme_tables.py
   `scripts/evaluate_models.py` generate it with formulas, fixed seeds and noise.
 - Only SQLite is verified. PostgreSQL and MySQL URLs are built but were never
   connected to a real server.
-- The predictor is evaluated on one synthetic series. Real workload accuracy is
-  unknown.
+- The predictor is evaluated on synthetic series only, with rolling-origin
+  folds. Real workload accuracy is unknown.
 - The anomaly detector has low precision on the test series (see table above).
 - The log-based index advisor is written for MySQL/PostgreSQL and is only unit
   tested; it was not benchmarked on a real server. SQLite has no index usage

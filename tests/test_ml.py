@@ -15,13 +15,16 @@ import pytest
 from app.ml.anomaly_detector import RealTimeAnomalyDetector
 from app.ml.enhanced_predictor import EnhancedResourcePredictor
 from app.ml.forecast import (
+    BASELINES,
     build_features,
     evaluate_forecast,
     horizon_steps,
     infer_sampling_interval_minutes,
+    training_slope,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+ALL_METHODS = {"model", *BASELINES}
 
 
 def make_raw(hours=240, seed=7):
@@ -51,10 +54,10 @@ def make_raw(hours=240, seed=7):
     return pd.DataFrame(rows)
 
 
-def make_features():
-    predictor = EnhancedResourcePredictor(models_dir=tempfile.mkdtemp(prefix="dboptima_ml_"))
-    raw = make_raw()
-    return predictor, raw, predictor.build_features(raw)
+def make_predictor(**kwargs):
+    return EnhancedResourcePredictor(
+        models_dir=tempfile.mkdtemp(prefix="dboptima_ml_"), **kwargs
+    )
 
 
 def test_constructor_has_no_side_effects():
@@ -63,29 +66,49 @@ def test_constructor_has_no_side_effects():
     predictor = EnhancedResourcePredictor(models_dir=target)
     assert predictor.training_stats == {}
     assert predictor.models == {}
+    assert predictor.horizon_hours == 1.0
     assert not os.path.exists(target)
 
 
-def test_feature_names_exclude_target_and_leaks():
-    predictor, _, features = make_features()
-    cpu_features = predictor.feature_names_for("cpu_usage", features)
-    assert "cpu_usage" not in cpu_features
-    assert "cpu_memory_ratio" not in cpu_features
-    assert "business_cpu_load" not in cpu_features
-    assert "timestamp" not in cpu_features
-    assert "cpu_usage_lag_1" in cpu_features
+def test_served_model_uses_evaluation_features_and_model_classes():
+    predictor = make_predictor()
+    raw = make_raw()
+    results = predictor.train_enhanced_models(raw)
+    expected_features, _, _ = build_features(raw, predictor.horizon_hours)
+    for target in ("cpu_usage", "memory_usage", "disk_usage"):
+        assert "error" not in results[target]
+        assert predictor.feature_columns[target] == list(expected_features.columns)
+        assert predictor.training_stats[target]["horizon_hours"] == 1.0
+        assert (
+            predictor.training_stats[target]["model_type"]
+            == predictor.model_configs[target]["type"]
+        )
+        for column in predictor.feature_columns[target]:
+            assert column not in ("timestamp", "cpu_usage", "memory_usage", "disk_usage")
+            assert "_ratio" not in column
+    assert len(predictor.feature_columns["cpu_usage"]) == 40
 
 
 def test_lag_features_use_only_past_rows():
-    predictor, raw, _ = make_features()
+    raw = make_raw()
     changed = raw.copy()
     changed.loc[changed.index[-1], "cpu_usage"] = 999.0
-    base_features = predictor.build_features(raw)
-    changed_features = predictor.build_features(changed)
-    last = base_features.index[-1]
-    for column in ("cpu_usage_lag_1", "cpu_usage_lag_2", "cpu_usage_rolling_mean_6", "cpu_usage_rolling_std_6"):
-        assert base_features.loc[last, column] == pytest.approx(changed_features.loc[last, column])
-    assert base_features.loc[last - 1, "cpu_usage_lag_1"] == pytest.approx(changed_features.loc[last - 1, "cpu_usage_lag_1"])
+    base, _, _ = build_features(raw, 1)
+    changed_features, _, _ = build_features(changed, 1)
+    last = base.index[-1]
+    # Features at the origin before the changed row do not change.
+    for column in (
+        "cpu_usage_lag_1",
+        "cpu_usage_lag_2",
+        "cpu_usage_lag_day",
+        "cpu_usage_rolling_mean_6",
+        "cpu_usage_rolling_std_6",
+    ):
+        assert base.loc[last - 1, column] == pytest.approx(changed_features.loc[last - 1, column])
+    # At the last origin, lag_1 is the origin value itself and lag_2 is the
+    # previous row, so only lag_2 stays the same when the origin value changes.
+    assert base.loc[last, "cpu_usage_lag_2"] == pytest.approx(changed_features.loc[last, "cpu_usage_lag_2"])
+    assert changed_features.loc[last, "cpu_usage_lag_1"] == pytest.approx(999.0)
 
 
 def test_sampling_interval_and_horizon_steps():
@@ -116,6 +139,9 @@ def test_features_use_no_future_values(horizon):
     pd.testing.assert_frame_equal(base.loc[mask], changed_features.loc[mask])
     for metric in ("cpu_usage", "memory_usage", "disk_usage"):
         assert metric not in base.columns
+    # The last row is a usable forecast origin: base lags are complete and the
+    # target-time calendar features come from the horizon, not from later rows.
+    assert not base.iloc[-1].isna().any()
 
 
 def test_rolling_origin_forecast_report_has_baselines_and_mase():
@@ -131,23 +157,41 @@ def test_rolling_origin_forecast_report_has_baselines_and_mase():
             entry = report["results"][target][hours]
             assert entry["folds"] == report["n_folds"]
             assert entry["test_rows_per_fold"] == [fold["test_rows"] for fold in report["folds"]]
-            assert set(entry["summary"]) == {
-                "model",
-                "persistence",
-                "seasonal_naive",
-                "moving_average",
-            }
+            assert set(entry["summary"]) == ALL_METHODS
             for method in entry["summary"]:
                 for metric in ("mae", "rmse", "r2", "mase"):
                     stat = entry["summary"][method][metric]
                     assert np.isfinite(stat["mean"]), f"{target} {hours} {method} {metric}"
                     assert np.isfinite(stat["std"]), f"{target} {hours} {method} {metric}"
             assert entry["summary"]["seasonal_naive"]["mase"]["mean"] == pytest.approx(1.0)
+            fold_values = entry["fold_values"]
+            assert set(fold_values) == ALL_METHODS
+            for method in ALL_METHODS:
+                for metric in ("mae", "rmse", "r2", "mase"):
+                    column = fold_values[method][metric]
+                    assert len(column) == report["n_folds"]
+                    assert all(isinstance(value, (int, float)) for value in column)
+            comparison = entry["model_vs_best_baseline"]
+            assert comparison["best_baseline"] in BASELINES
+            assert comparison["folds"] == report["n_folds"]
+            assert 0 <= comparison["mae_wins"] <= report["n_folds"]
+            assert comparison["verdict"] in ("beats", "comparable")
+            model_mae = np.array(fold_values["model"]["mae"])
+            best_mae = np.array(fold_values[comparison["best_baseline"]]["mae"])
+            assert comparison["mae_wins"] == int(np.sum(best_mae > model_mae))
+
+
+def test_drift_baseline_uses_training_window_slope():
+    values = np.array([1.0, 3.0, 5.0, 7.0, 9.0])
+    assert training_slope(values, 4) == pytest.approx(2.0)
+    assert training_slope(values, 2) == pytest.approx(2.0)
+    assert training_slope(values, 1) == 0.0
 
 
 def test_training_returns_metrics_for_all_targets():
-    predictor, _, features = make_features()
-    results = predictor.train_enhanced_models(features)
+    predictor = make_predictor()
+    raw = make_raw()
+    results = predictor.train_enhanced_models(raw)
     assert set(results) == {"cpu_usage", "memory_usage", "disk_usage"}
     for result in results.values():
         assert "error" not in result
@@ -158,39 +202,50 @@ def test_training_returns_metrics_for_all_targets():
 
 
 def test_training_is_deterministic_with_fixed_seed():
-    p1, _, features = make_features()
-    p2, _, features2 = make_features()
-    r1 = p1.train_enhanced_models(features)
-    r2 = p2.train_enhanced_models(features2)
+    p1 = make_predictor()
+    p2 = make_predictor()
+    r1 = p1.train_enhanced_models(make_raw())
+    r2 = p2.train_enhanced_models(make_raw())
     for target in ("cpu_usage", "memory_usage", "disk_usage"):
         assert r1[target]["test_r2"] == pytest.approx(r2[target]["test_r2"], abs=1e-9)
 
 
 def test_training_rejects_small_dataset():
-    predictor, _, features = make_features()
+    predictor = make_predictor()
+    raw = make_raw()
     with pytest.raises(ValueError):
-        predictor.train_enhanced_models(features.iloc[:10])
+        predictor.train_enhanced_models(raw.iloc[:10])
 
 
 def test_predict_returns_prediction_results():
-    predictor, _, features = make_features()
-    predictor.train_enhanced_models(features)
-    last_row = features.iloc[-1].to_dict()
-    predictions = predictor.predict_with_anomaly_detection(features=last_row)
+    predictor = make_predictor()
+    raw = make_raw()
+    predictor.train_enhanced_models(raw)
+    predictions = predictor.predict_with_anomaly_detection(raw=raw)
     assert set(predictions) == {"cpu_usage", "memory_usage", "disk_usage"}
     cpu = predictions["cpu_usage"]
     assert isinstance(cpu.predicted_usage, float)
     assert 0.0 <= cpu.confidence <= 1.0
     assert cpu.trend in ("increasing", "decreasing")
-    assert cpu.prediction_horizon == 24
+    assert cpu.prediction_horizon == 1
+
+
+def test_predict_uses_horizon_parameter():
+    predictor = make_predictor()
+    raw = make_raw(hours=400)
+    predictor.train_enhanced_models(raw)
+    predictions = predictor.predict_with_anomaly_detection(raw=raw, horizon_hours=6)
+    assert set(predictions) == {"cpu_usage", "memory_usage", "disk_usage"}
+    for result in predictions.values():
+        assert result.prediction_horizon == 6
+        assert np.isfinite(result.predicted_usage)
 
 
 def test_save_and_load_roundtrip():
     folder = tempfile.mkdtemp(prefix="dboptima_ml_")
     predictor = EnhancedResourcePredictor(models_dir=folder)
     raw = make_raw()
-    features = predictor.build_features(raw)
-    predictor.train_enhanced_models(features)
+    predictor.train_enhanced_models(raw)
     predictor.save_all_models()
 
     reloaded = EnhancedResourcePredictor(models_dir=folder)
@@ -200,6 +255,7 @@ def test_save_and_load_roundtrip():
         assert info[target].get("status") != "not_trained"
         assert info[target]["test_r2"] == pytest.approx(predictor.training_stats[target]["test_r2"])
         assert target in reloaded.feature_columns
+        assert reloaded.training_stats[target]["horizon_hours"] == 1.0
 
 
 def test_anomaly_detector_flags_spike_after_training():
@@ -241,6 +297,7 @@ def test_two_seeded_runs_give_identical_training_metrics(tmp_path):
     assert first["rows_loaded"] == second["rows_loaded"] == 1009
     assert first["sampling_interval_minutes"] == second["sampling_interval_minutes"] == 10.0
     assert first["horizon_steps"] == second["horizon_steps"] == {"1": 6, "6": 36, "24": 144}
+    assert first["served_model"]["horizon_hours"] == 1.0
     assert first["results"] == second["results"]
 
 
@@ -251,19 +308,29 @@ def test_training_report_has_baseline_rows(tmp_path):
     for target in ("cpu_usage", "memory_usage", "disk_usage"):
         for hours in ("1", "6", "24"):
             entry = report["results"][target][hours]
-            assert set(entry["summary"]) == {
-                "model",
-                "persistence",
-                "seasonal_naive",
-                "moving_average",
-            }
+            assert set(entry["summary"]) == ALL_METHODS
             assert entry["folds"] == report["n_folds"]
-            for name in ("model", "persistence", "seasonal_naive", "moving_average"):
+            for name in ALL_METHODS:
                 for metric in ("mae", "rmse", "r2", "mase"):
                     stat = entry["summary"][name][metric]
                     assert np.isfinite(stat["mean"]), f"{target} {hours} {name} {metric}"
                     assert np.isfinite(stat["std"]), f"{target} {hours} {name} {metric}"
+                    column = entry["fold_values"][name][metric]
+                    assert len(column) == report["n_folds"]
+                    assert np.isfinite(np.mean(column))
             assert entry["summary"]["seasonal_naive"]["mase"]["mean"] == pytest.approx(1.0)
+            comparison = entry["model_vs_best_baseline"]
+            assert set(comparison) == {
+                "best_baseline",
+                "best_baseline_mean_mae",
+                "mae_wins",
+                "folds",
+                "min_wins",
+                "gap_mean",
+                "gap_std",
+                "verdict",
+            }
+            assert comparison["verdict"] in ("beats", "comparable")
 
 
 def test_anomaly_detector_reports_untrained_state():

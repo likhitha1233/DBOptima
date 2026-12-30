@@ -70,12 +70,14 @@ def test_recommendations_indexes_returns_list(client, auth_headers):
 def test_predictions_use_predicted_usage(client, auth_headers):
     body = client.get("/api/v1/predictions", headers=auth_headers).json()
     assert body["status"] == "success"
+    assert body["data"]["prediction_horizon"] == 1
     predictions = body["data"]["predictions"]
     for resource in ("cpu_usage", "memory_usage", "disk_usage"):
         entry = predictions[resource]
         assert isinstance(entry["predicted_usage"], float)
         assert "predicted" not in entry
         assert 0.0 <= entry["confidence"] <= 1.0
+        assert entry["prediction_horizon"] == 1
 
 
 def test_explain_query_returns_plan(client, auth_headers):

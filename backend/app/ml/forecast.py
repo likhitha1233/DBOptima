@@ -99,9 +99,32 @@ SUMMARY_DECIMALS = 6
 FOLD_DECIMALS = 4
 
 
+def _compact(value):
+    return json.dumps(value, separators=(",", ":"))
+
+
+def _format_report(value, indent=0):
+    """Readable JSON: small values on one line, larger objects split by key."""
+    pad = "  " * indent
+    compact = _compact(value)
+    if isinstance(value, list) or len(compact) <= 400 or not isinstance(value, dict):
+        return compact
+    if not value:
+        return "{}"
+    lines = ["{"]
+    items = list(value.items())
+    for index, (key, item) in enumerate(items):
+        comma = "," if index < len(items) - 1 else ""
+        lines.append(
+            "  " * (indent + 1) + _compact(key) + ": " + _format_report(item, indent + 1) + comma
+        )
+    lines.append(pad + "}")
+    return "\n".join(lines)
+
+
 def write_report(report, path):
-    """Write a report as compact JSON (no extra whitespace)."""
-    Path(path).write_text(json.dumps(report, separators=(",", ":")), encoding="utf-8")
+    """Write a readable JSON report (long numeric arrays stay on one line)."""
+    Path(path).write_text(_format_report(report) + "\n", encoding="utf-8")
 
 
 def training_slope(values, train_end):

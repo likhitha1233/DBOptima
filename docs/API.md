@@ -187,11 +187,15 @@ Get Resource Predictions
 
 - Auth: Bearer API key
 
-Get enhanced resource usage predictions with anomaly detection
+Get h-step resource usage predictions with anomaly detection.
+
+The horizon is hours_ahead (default 1 hour). The predictor uses the
+leak-free features in app.ml.features and the model classes of the
+forecast evaluation; a new horizon is fitted on demand and cached.
 
 | Parameter | In | Required | Type | Default |
 | --- | --- | --- | --- | --- |
-| `hours_ahead` | query | no | integer | 24 |
+| `hours_ahead` | query | no | integer | 1 |
 
 ### `GET /api/v1/predictions/history`
 

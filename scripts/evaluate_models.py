@@ -11,8 +11,11 @@ Forecast: the same rolling-origin protocol as `python -m app.ml.train`
 (app.ml.forecast). The sampling interval is read from the timestamps (60 min),
 so the 1, 6 and 24 hour horizons are 1, 6 and 24 steps. Folds are
 chronological blocks with an expanding training window; features use past
-values only. Models and baselines are scored on the same rows, with MASE
-against seasonal naive. Results are mean and std over folds.
+values only (app.ml.features). Models and baselines are scored on the same
+rows, with MASE against seasonal naive. Baselines are persistence, seasonal
+naive, moving average, drift and seasonal naive + drift. Results are mean and
+std over folds, plus the per-fold values and the model's MAE wins against the
+best baseline.
 
 Anomaly detector: app.ml.anomaly_detector.RealTimeAnomalyDetector. It is
 trained on the clean first 80% of cpu_usage and then fed the last 20% in
@@ -23,7 +26,6 @@ unchanged from the earlier version.
 Writes reports/model_evaluation.json.
 """
 
-import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -41,7 +43,7 @@ import pandas as pd  # noqa: E402
 
 from app.ml.anomaly_detector import RealTimeAnomalyDetector  # noqa: E402
 from app.ml.enhanced_predictor import RANDOM_STATE  # noqa: E402
-from app.ml.forecast import evaluate_forecast  # noqa: E402
+from app.ml.forecast import BASELINES, METHOD_LABELS, evaluate_forecast, write_report  # noqa: E402
 
 HOURS = 720
 SPLIT_FRACTION = 0.8
@@ -167,8 +169,7 @@ def main():
 
     report_path = ROOT / "reports" / "model_evaluation.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(report_path, "w") as f:
-        json.dump(report, f, indent=2)
+    write_report(report, report_path)
 
     print("=" * 100)
     print(f"DBOptima evaluation on a SYNTHETIC seeded series ({HOURS} hours, seed {RANDOM_STATE})")
@@ -186,12 +187,8 @@ def main():
         print(header)
         for target in forecast["targets"]:
             entry = forecast["results"][target][str(hours)]
-            rows = [
-                (f"model ({entry['model_type']})", "model"),
-                ("persistence", "persistence"),
-                ("seasonal naive (24 h earlier)", "seasonal_naive"),
-                ("moving average (6)", "moving_average"),
-            ]
+            rows = [(f"model ({entry['model_type']})", "model")]
+            rows += [(METHOD_LABELS[method], method) for method in BASELINES]
             for label, method in rows:
                 summary = entry["summary"][method]
                 print(
@@ -199,6 +196,13 @@ def main():
                     f"{_cell(summary['rmse']):>17} {_cell(summary['r2']):>17} "
                     f"{_cell(summary['mase']):>17}"
                 )
+            comparison = entry["model_vs_best_baseline"]
+            print(
+                f"{target:<14} MAE wins vs best baseline ({comparison['best_baseline']}): "
+                f"{comparison['mae_wins']}/{comparison['folds']} folds, gap "
+                f"{comparison['gap_mean']:+.3f} ± {comparison['gap_std']:.3f} -> "
+                f"{comparison['verdict']}"
+            )
     print("-" * 100)
     anomaly = report["anomaly_detector"]
     print(

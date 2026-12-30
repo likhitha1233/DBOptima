@@ -16,9 +16,19 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.ml.forecast import BASELINES, METHOD_LABELS  # noqa: E402
+
 README = ROOT / "README.md"
 REPORTS = ROOT / "reports"
 DOCS_API = ROOT / "docs" / "API.md"
+
+SYNTHETIC_SENTENCE = (
+    "All series are SYNTHETIC (seeded generator with daily seasonality, trend and noise); "
+    "the results show that the pipeline works, not how it performs on real databases."
+)
 
 
 def replace_block(text, name, content):
@@ -56,26 +66,36 @@ def _fmt(stat):
 
 def forecast_tables():
     data = json.loads((REPORTS / "training_metrics.json").read_text(encoding="utf-8"))
-    lines = []
+    lines = [SYNTHETIC_SENTENCE, ""]
     for hours in data["horizons_hours"]:
         label = "hour" if int(hours) == 1 else "hours"
         lines.append(f"#### Horizon {hours} {label}")
         lines.append("")
-        lines.append("| Target | Method | MAE | RMSE | R2 | MASE |")
-        lines.append("| --- | --- | --- | --- | --- | --- |")
+        lines.append(
+            "| Target | Method | MAE | RMSE | R2 | MASE | "
+            "Wins vs best baseline (MAE) | Verdict |"
+        )
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
         for target in sorted(data["targets"]):
             entry = data["results"][target][str(hours)]
-            methods = [
-                (f"model ({entry['model_type']})", "model"),
-                ("persistence", "persistence"),
-                ("seasonal naive (24 h earlier)", "seasonal_naive"),
-                ("moving average (6)", "moving_average"),
-            ]
-            for label_method, key in methods:
+            comparison = entry["model_vs_best_baseline"]
+            methods = [("model", f"model ({entry['model_type']})")]
+            methods += [(method, METHOD_LABELS[method]) for method in BASELINES]
+            for key, label_method in methods:
                 summary = entry["summary"][key]
+                if key == "model":
+                    wins = (
+                        f"{comparison['mae_wins']}/{comparison['folds']} folds "
+                        f"vs {comparison['best_baseline']}"
+                    )
+                    verdict = comparison["verdict"]
+                else:
+                    wins = "-"
+                    verdict = "-"
                 lines.append(
                     f"| `{target}` | {label_method} | {_fmt(summary['mae'])} | "
-                    f"{_fmt(summary['rmse'])} | {_fmt(summary['r2'])} | {_fmt(summary['mase'])} |"
+                    f"{_fmt(summary['rmse'])} | {_fmt(summary['r2'])} | "
+                    f"{_fmt(summary['mase'])} | {wins} | {verdict} |"
                 )
         lines.append("")
     return "\n".join(lines).rstrip()

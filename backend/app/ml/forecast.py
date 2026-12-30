@@ -5,130 +5,129 @@ Protocol
 --------
 * The sampling interval is read from the data timestamps (median gap).
 * Horizons are 1, 6 and 24 hours, converted to steps with that interval.
-* A feature row at forecast origin o uses only values at indices <= o. The
+* A feature row at forecast origin o uses only values at indices <= o
+  (app.ml.features.build_features, shared with the served predictor). The
   target is the value at index o + H (H = horizon in steps), so no value at or
   after the target time is used as a feature.
 * Folds are chronological blocks of forecast origins. The training window
   expands: each fold trains on every row before its test block.
 * Baselines on the same rows: persistence (value at origin), seasonal naive
-  (value 24 hours before the target) and moving average (mean of the previous
-  6 observations up to the origin).
-* Metrics: MAE, RMSE, R2 and MASE (MAE divided by seasonal-naive MAE).
-  Results are the mean and standard deviation over folds.
+  (value 24 hours before the target), moving average (mean of the previous
+  6 observations up to the origin), drift (value at origin plus the average
+  slope of the fold's training window times the horizon steps) and seasonal
+  naive + drift (seasonal naive plus the same drift term).
+* Metrics: MAE, RMSE, R2 and MASE (MAE divided by seasonal-naive MAE). The
+  summary is the mean and standard deviation over folds. Per-fold values are
+  stored for every method and metric (arrays of numbers only).
+* For each target and horizon the report also gives the model's MAE wins
+  against the best baseline (lowest mean MAE per fold): the number of folds
+  where the model MAE is lower, the mean and std of the per-fold MAE gap
+  (baseline minus model), and a verdict: "beats" only when the model wins in
+  at least 4 of 5 folds AND the mean gap is larger than the gap std;
+  otherwise "comparable".
 
 Importing this module has no side effects.
 """
 
+import json
+import re
+from pathlib import Path
+
 import numpy as np
-import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.preprocessing import StandardScaler
 
 from .enhanced_predictor import RANDOM_STATE, EnhancedResourcePredictor
-
-TARGETS = ("cpu_usage", "memory_usage", "disk_usage")
-METRICS = (
-    "cpu_usage",
-    "memory_usage",
-    "disk_usage",
-    "connections",
-    "queries_per_second",
-    "slow_queries",
+from .features import (
+    DAY_HOURS,
+    METRICS,
+    MOVING_AVERAGE_WINDOW,
+    TARGETS,
+    build_features,
+    horizon_steps,
+    infer_sampling_interval_minutes,
+    sorted_frame,
 )
+
+__all__ = [
+    "BASELINES",
+    "DAY_HOURS",
+    "HORIZONS_HOURS",
+    "METRICS",
+    "METHOD_LABELS",
+    "METHODS",
+    "MOVING_AVERAGE_WINDOW",
+    "N_FOLDS",
+    "RANDOM_STATE",
+    "TARGETS",
+    "build_features",
+    "evaluate_forecast",
+    "horizon_steps",
+    "infer_sampling_interval_minutes",
+    "training_slope",
+    "write_report",
+]
+
 HORIZONS_HOURS = (1, 6, 24)
 N_FOLDS = 5
-MOVING_AVERAGE_WINDOW = 6
-DAY_HOURS = 24
+MIN_WIN_FRACTION = 0.8
 
 METHODS = {
     "model": "project predictor model (one fit per fold and horizon)",
     "persistence": "value at the forecast origin",
     "seasonal_naive": "value 24 hours before the target time",
     "moving_average": "mean of the previous 6 observations up to the forecast origin",
+    "drift": "value at the origin plus the average training-window slope times the horizon steps",
+    "seasonal_naive_drift": "seasonal naive plus the same drift term",
 }
-BASELINES = ("persistence", "seasonal_naive", "moving_average")
+METHOD_LABELS = {
+    "model": "model",
+    "persistence": "persistence",
+    "seasonal_naive": "seasonal naive (24 h earlier)",
+    "moving_average": "moving average (6)",
+    "drift": "drift (training slope)",
+    "seasonal_naive_drift": "seasonal naive + drift",
+}
+BASELINES = (
+    "persistence",
+    "seasonal_naive",
+    "moving_average",
+    "drift",
+    "seasonal_naive_drift",
+)
 METRIC_NAMES = ("mae", "rmse", "r2", "mase")
 
-
-def infer_sampling_interval_minutes(timestamps):
-    """Return the median positive gap between timestamps, in minutes."""
-    series = pd.to_datetime(pd.Series(timestamps)).sort_values()
-    deltas = series.diff().dropna().dt.total_seconds() / 60.0
-    deltas = deltas[deltas > 0]
-    if deltas.empty:
-        raise ValueError("Need at least two timestamps with a positive gap")
-    return float(deltas.median())
+_NUMERIC_ARRAY_RE = re.compile(
+    r"\[\n((?:\s+(?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|null),?\n)+)\s*\]",
+    re.IGNORECASE,
+)
+_SCALAR_OBJECT_RE = re.compile(
+    r"\{\n((?:\s+\"[^\"]+\": (?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|null|true|false),?\n)+)\s*\}"
+)
 
 
-def horizon_steps(hours, interval_minutes):
-    """Convert a horizon in hours to a number of sampling steps (at least 1)."""
-    return max(1, int(round(hours * 60.0 / interval_minutes)))
+def write_report(report, path):
+    """Write JSON with numeric arrays and small numeric objects on one line."""
+    text = json.dumps(report, indent=2)
+
+    def _collapse(match):
+        items = [line.strip().rstrip(",") for line in match.group(1).splitlines() if line.strip()]
+        return "[" + ", ".join(items) + "]"
+
+    def _collapse_object(match):
+        items = [line.strip().rstrip(",") for line in match.group(1).splitlines() if line.strip()]
+        return "{" + ", ".join(items) + "}"
+
+    text = _NUMERIC_ARRAY_RE.sub(_collapse, text)
+    text = _SCALAR_OBJECT_RE.sub(_collapse_object, text)
+    Path(path).write_text(text, encoding="utf-8")
 
 
-def _sorted_frame(raw, interval_minutes=None):
-    required = ["timestamp", *METRICS]
-    missing = [column for column in required if column not in raw.columns]
-    if missing:
-        raise ValueError(f"Missing columns: {missing}")
-    df = raw[required].copy()
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
-    for metric in METRICS:
-        df[metric] = df[metric].astype(float)
-    df = df.sort_values("timestamp").reset_index(drop=True)
-    interval = (
-        float(interval_minutes)
-        if interval_minutes is not None
-        else infer_sampling_interval_minutes(df["timestamp"])
-    )
-    return df, interval
-
-
-def _base_features(df, day_steps):
-    """Past-only lag and rolling features. Row o uses values at indices <= o."""
-    columns = {}
-    for metric in METRICS:
-        series = df[metric]
-        columns[f"{metric}_lag_1"] = series
-        columns[f"{metric}_lag_2"] = series.shift(1)
-        columns[f"{metric}_lag_day"] = series.shift(day_steps)
-        for window in sorted({MOVING_AVERAGE_WINDOW, day_steps}):
-            rolled = series.rolling(window=window, min_periods=window)
-            columns[f"{metric}_rolling_mean_{window}"] = rolled.mean()
-        columns[f"{metric}_rolling_std_{MOVING_AVERAGE_WINDOW}"] = series.rolling(
-            window=MOVING_AVERAGE_WINDOW, min_periods=MOVING_AVERAGE_WINDOW
-        ).std()
-    return pd.DataFrame(columns, index=df.index)
-
-
-def _calendar_features(timestamps):
-    """Sin/cos of hour of day and day of week for the target timestamps."""
-    hour = timestamps.dt.hour + timestamps.dt.minute / 60.0
-    day_of_week = timestamps.dt.day_of_week.astype(float)
-    return pd.DataFrame(
-        {
-            "target_hour_sin": np.sin(2 * np.pi * hour / 24.0),
-            "target_hour_cos": np.cos(2 * np.pi * hour / 24.0),
-            "target_day_sin": np.sin(2 * np.pi * day_of_week / 7.0),
-            "target_day_cos": np.cos(2 * np.pi * day_of_week / 7.0),
-        },
-        index=timestamps.index,
-    )
-
-
-def build_features(raw, horizon_hours, interval_minutes=None):
-    """Build the feature frame for one horizon.
-
-    Row o is the forecast origin. Lag and rolling features use values at
-    indices <= o only; calendar features use the target timestamp o + H.
-    The target for row o is raw[target] at index o + H, never a feature.
-    """
-    df, interval = _sorted_frame(raw, interval_minutes)
-    day_steps = horizon_steps(DAY_HOURS, interval)
-    steps = horizon_steps(horizon_hours, interval)
-    base = _base_features(df, day_steps)
-    calendar = _calendar_features(df["timestamp"].shift(-steps))
-    features = pd.concat([base, calendar], axis=1)
-    return features, interval, steps
+def training_slope(values, train_end):
+    """Average slope per step over the training window values[:train_end]."""
+    if train_end < 2:
+        return 0.0
+    return float((values[train_end - 1] - values[0]) / (train_end - 1))
 
 
 def _fold_metrics(y_true, y_pred, seasonal_pred):
@@ -159,6 +158,47 @@ def _summarize(folds):
     return summary
 
 
+def _fold_values(folds):
+    """Per-fold numbers only: method -> metric -> [value per fold]."""
+    values = {}
+    for method in ("model", *BASELINES):
+        values[method] = {}
+        for metric in METRIC_NAMES:
+            column = []
+            for fold in folds:
+                value = fold["methods"][method][metric]
+                column.append(round(float(value), 4) if np.isfinite(value) else None)
+            values[method][metric] = column
+    return values
+
+
+def _model_vs_best_baseline(folds, n_folds):
+    """MAE comparison of the model with the best baseline (lowest mean MAE)."""
+    mean_mae = {
+        method: float(np.mean([fold["methods"][method]["mae"] for fold in folds]))
+        for method in BASELINES
+    }
+    best = min(BASELINES, key=lambda method: mean_mae[method])
+    model_mae = np.array([fold["methods"]["model"]["mae"] for fold in folds], dtype=float)
+    best_mae = np.array([fold["methods"][best]["mae"] for fold in folds], dtype=float)
+    gaps = best_mae - model_mae
+    wins = int(np.sum(gaps > 0.0))
+    gap_mean = float(np.mean(gaps))
+    gap_std = float(np.std(gaps))
+    min_wins = int(np.ceil(MIN_WIN_FRACTION * n_folds))
+    verdict = "beats" if wins >= min_wins and gap_mean > gap_std else "comparable"
+    return {
+        "best_baseline": best,
+        "best_baseline_mean_mae": mean_mae[best],
+        "mae_wins": wins,
+        "folds": int(n_folds),
+        "min_wins": min_wins,
+        "gap_mean": gap_mean,
+        "gap_std": gap_std,
+        "verdict": verdict,
+    }
+
+
 def evaluate_forecast(
     raw,
     horizons_hours=HORIZONS_HOURS,
@@ -170,7 +210,7 @@ def evaluate_forecast(
     Returns a report dict. The same frame, options and seed give the same
     numbers on every run.
     """
-    df, interval = _sorted_frame(raw, interval_minutes)
+    df, interval = sorted_frame(raw, interval_minutes)
     n_rows = len(df)
     horizons_hours = tuple(horizons_hours)
     day_steps = horizon_steps(DAY_HOURS, interval)
@@ -201,14 +241,12 @@ def evaluate_forecast(
     ]
 
     template = EnhancedResourcePredictor()
-    base = _base_features(df, day_steps)
     results = {target: {} for target in TARGETS}
     feature_columns = None
 
     for hours in horizons_hours:
         horizon_step = steps[hours]
-        calendar = _calendar_features(df["timestamp"].shift(-horizon_step))
-        features = pd.concat([base, calendar], axis=1)
+        features, _, _ = build_features(df, hours, interval)
         feature_columns = list(features.columns)
         valid = features.notna().all(axis=1).to_numpy()
 
@@ -239,6 +277,9 @@ def evaluate_forecast(
                 seasonal = values[test_origins + horizon_step - day_steps]
                 persistence = values[test_origins]
                 moving = moving_average[test_origins]
+                drift_term = horizon_step * training_slope(values, train_end)
+                drift = persistence + drift_term
+                seasonal_drift = seasonal + drift_term
 
                 scaler = StandardScaler()
                 x_train_scaled = scaler.fit_transform(x_train)
@@ -252,6 +293,8 @@ def evaluate_forecast(
                     "persistence": _fold_metrics(y_test, persistence, seasonal),
                     "seasonal_naive": _fold_metrics(y_test, seasonal, seasonal),
                     "moving_average": _fold_metrics(y_test, moving, seasonal),
+                    "drift": _fold_metrics(y_test, drift, seasonal),
+                    "seasonal_naive_drift": _fold_metrics(y_test, seasonal_drift, seasonal),
                 }
                 fold_rows.append(
                     {
@@ -268,6 +311,8 @@ def evaluate_forecast(
                 "folds": n_folds,
                 "test_rows_per_fold": [int(fold["test_rows"]) for fold in folds],
                 "summary": _summarize(fold_rows),
+                "fold_values": _fold_values(fold_rows),
+                "model_vs_best_baseline": _model_vs_best_baseline(fold_rows, n_folds),
             }
 
     return {
@@ -281,6 +326,10 @@ def evaluate_forecast(
         "targets": list(TARGETS),
         "methods": dict(METHODS),
         "baselines": list(BASELINES),
+        "model_vs_best_baseline_rule": (
+            "verdict is 'beats' only when mae_wins >= min_wins and gap_mean > gap_std; "
+            "otherwise 'comparable'"
+        ),
         "random_state": RANDOM_STATE,
         "results": results,
     }

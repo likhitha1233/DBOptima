@@ -380,11 +380,16 @@ async def explain_query(
 
 @router.get("/predictions")
 async def get_resource_predictions(
-    hours_ahead: int = Query(default=24, ge=1, le=168, description="Hours ahead for prediction (1-168)"),
+    hours_ahead: int = Query(default=1, ge=1, le=168, description="Forecast horizon in hours (1-168); default 1"),
     security_info: Dict[str, Any] = Depends(security_check),
     db: Session = Depends(get_db)
 ) -> Dict[str, Any]:
-    """Get enhanced resource usage predictions with anomaly detection"""
+    """Get h-step resource usage predictions with anomaly detection.
+
+    The horizon is hours_ahead (default 1 hour). The predictor uses the
+    leak-free features in app.ml.features and the model classes of the
+    forecast evaluation; a new horizon is fitted on demand and cached.
+    """
     try:
         logger.info(f"Generating enhanced predictions for client: {security_info.get('api_key_name', 'anonymous')}")
         # Validate input
@@ -392,10 +397,13 @@ async def get_resource_predictions(
         # Use enhanced predictor with anomaly detection (NON-BLOCKING)
         try:
             # NON-BLOCKING: Submit ML prediction to thread pool
-            future = ml_executor.submit(enhanced_predictor.predict_with_anomaly_detection)
-            # Get result with timeout fallback
+            future = ml_executor.submit(
+                enhanced_predictor.predict_with_anomaly_detection,
+                horizon_hours=hours_ahead,
+            )
+            # Get result with timeout fallback (first call for a new horizon fits models)
             try:
-                predictions = future.result(timeout=2)  # 2 second timeout
+                predictions = future.result(timeout=30)
             except Exception:
                 logger.warning("ML prediction timeout, using fallback")
                 return degraded_response("ml_timeout", None)

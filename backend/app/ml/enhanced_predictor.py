@@ -155,7 +155,7 @@ class EnhancedResourcePredictor:
         return LinearRegression()
 
     def load_large_training_dataset(self, days_back: int = 30) -> pd.DataFrame:
-        """Load raw rows from database_metrics, ordered by time.
+        """Load training dataset from database_metrics, ordered by time.
 
         The window ends at the newest stored row, not at the wall clock, so the
         same database gives the same training rows on any day.
@@ -193,6 +193,13 @@ class EnhancedResourcePredictor:
                     timestamp = _to_datetime(row[0])
                     data.append({
                         'timestamp': timestamp,
+                        'hour_of_day': timestamp.hour,
+                        'day_of_week': timestamp.weekday(),
+                        'day_of_month': timestamp.day,
+                        'month': timestamp.month,
+                        'quarter': (timestamp.month - 1) // 3 + 1,
+                        'is_weekend': 1 if timestamp.weekday() >= 5 else 0,
+                        'is_business_hours': 1 if 9 <= timestamp.hour <= 17 else 0,
                         'cpu_usage': float(row[1]) if row[1] is not None else 0.0,
                         'memory_usage': float(row[2]) if row[2] is not None else 0.0,
                         'disk_usage': float(row[3]) if row[3] is not None else 0.0,

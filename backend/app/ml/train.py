@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
-"""Train the resource predictor and run the rolling-origin h-step evaluation.
+"""Train the served predictor and run the rolling-origin h-step evaluation.
 
 Usage (from the repository root):
     python -m app.ml.train
     python -m app.ml.train --days 14 --models-dir models
 
-Trains the project's EnhancedResourcePredictor on the rows stored in the
-configured database (SQLite by default), saves the live models, and evaluates
-the project's model types for 1, 6 and 24 hours ahead with chronological
-rolling-origin folds. The evaluation uses only past values as features and the
-same rows for the models and the baselines (persistence, seasonal naive,
-moving average). Results are the mean and standard deviation over folds.
-Writes reports/training_metrics.json.
+Trains the project's EnhancedResourcePredictor (the served model) on the rows
+stored in the configured database (SQLite by default) and saves the default
+1-hour models. Training uses the leak-free features in app.ml.features and the
+same model classes/settings as the evaluation. The evaluation runs the
+project's model types for 1, 6 and 24 hours ahead with chronological
+rolling-origin folds on the same feature module. Models and baselines are
+scored on the same rows; baselines are persistence, seasonal naive, moving
+average, drift and seasonal naive + drift. Results are the mean and standard
+deviation over folds plus the per-fold values. Writes
+reports/training_metrics.json.
 
 Prepare data first with:  python scripts/seed_demo_data.py
 """
 
 import argparse
-import json
 import logging
 import os
 import random
@@ -38,7 +40,7 @@ import numpy as np  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.core.database import create_tables, initialize_database  # noqa: E402
 from app.ml.enhanced_predictor import RANDOM_STATE, EnhancedResourcePredictor  # noqa: E402
-from app.ml.forecast import evaluate_forecast  # noqa: E402
+from app.ml.forecast import BASELINES, METHOD_LABELS, evaluate_forecast, write_report  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("app.ml.train")
@@ -114,13 +116,21 @@ def main():
         "rows_loaded": int(len(df)),
         "models_saved_to": _display_path(predictor.models_dir),
         "model_version": predictor.current_model_version,
+        "served_model": {
+            "class": "app.ml.enhanced_predictor.EnhancedResourcePredictor",
+            "features": "app.ml.features.build_features",
+            "horizon_hours": predictor.horizon_hours,
+            "model_types": {
+                target: predictor.model_configs[target]["type"]
+                for target in predictor.target_columns
+            },
+        },
     }
     report.update(evaluation)
 
     report_path = Path(args.report)
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(report_path, "w") as f:
-        json.dump(report, f, indent=2)
+    write_report(report, report_path)
 
     print("=" * 100)
     print("DBOptima predictor training and h-step forecast evaluation")
@@ -143,12 +153,8 @@ def main():
         print(header)
         for target in report["targets"]:
             entry = report["results"][target][str(hours)]
-            rows = [
-                (f"model ({entry['model_type']})", "model"),
-                ("persistence", "persistence"),
-                ("seasonal naive (24 h earlier)", "seasonal_naive"),
-                ("moving average (6)", "moving_average"),
-            ]
+            rows = [(f"model ({entry['model_type']})", "model")]
+            rows += [(METHOD_LABELS[method], method) for method in BASELINES]
             for label, method in rows:
                 summary = entry["summary"][method]
                 print(
@@ -156,6 +162,13 @@ def main():
                     f"{_cell(summary['rmse']):>17} {_cell(summary['r2']):>17} "
                     f"{_cell(summary['mase']):>17}"
                 )
+            comparison = entry["model_vs_best_baseline"]
+            print(
+                f"{target:<14} MAE wins vs best baseline ({comparison['best_baseline']}): "
+                f"{comparison['mae_wins']}/{comparison['folds']} folds, gap "
+                f"{comparison['gap_mean']:+.3f} ± {comparison['gap_std']:.3f} -> "
+                f"{comparison['verdict']}"
+            )
     print("-" * 100)
     print(f"Models saved to: {predictor.models_dir} (version v{predictor.current_model_version})")
     print(f"Report written to: {report_path}")

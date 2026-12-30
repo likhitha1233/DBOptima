@@ -30,7 +30,6 @@ Importing this module has no side effects.
 """
 
 import json
-import re
 from pathlib import Path
 
 import numpy as np
@@ -96,31 +95,13 @@ BASELINES = (
     "seasonal_naive_drift",
 )
 METRIC_NAMES = ("mae", "rmse", "r2", "mase")
-
-_NUMERIC_ARRAY_RE = re.compile(
-    r"\[\n((?:\s+(?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|null),?\n)+)\s*\]",
-    re.IGNORECASE,
-)
-_SCALAR_OBJECT_RE = re.compile(
-    r"\{\n((?:\s+\"[^\"]+\": (?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|null|true|false),?\n)+)\s*\}"
-)
+SUMMARY_DECIMALS = 6
+FOLD_DECIMALS = 4
 
 
 def write_report(report, path):
-    """Write JSON with numeric arrays and small numeric objects on one line."""
-    text = json.dumps(report, indent=2)
-
-    def _collapse(match):
-        items = [line.strip().rstrip(",") for line in match.group(1).splitlines() if line.strip()]
-        return "[" + ", ".join(items) + "]"
-
-    def _collapse_object(match):
-        items = [line.strip().rstrip(",") for line in match.group(1).splitlines() if line.strip()]
-        return "{" + ", ".join(items) + "}"
-
-    text = _NUMERIC_ARRAY_RE.sub(_collapse, text)
-    text = _SCALAR_OBJECT_RE.sub(_collapse_object, text)
-    Path(path).write_text(text, encoding="utf-8")
+    """Write a report as compact JSON (no extra whitespace)."""
+    Path(path).write_text(json.dumps(report, separators=(",", ":")), encoding="utf-8")
 
 
 def training_slope(values, train_end):
@@ -152,8 +133,8 @@ def _summarize(folds):
             )
             finite = values[np.isfinite(values)]
             summary[method][metric] = {
-                "mean": float(np.mean(finite)) if finite.size else None,
-                "std": float(np.std(finite)) if finite.size else None,
+                "mean": round(float(np.mean(finite)), SUMMARY_DECIMALS) if finite.size else None,
+                "std": round(float(np.std(finite)), SUMMARY_DECIMALS) if finite.size else None,
             }
     return summary
 
@@ -167,7 +148,7 @@ def _fold_values(folds):
             column = []
             for fold in folds:
                 value = fold["methods"][method][metric]
-                column.append(round(float(value), 4) if np.isfinite(value) else None)
+                column.append(round(float(value), FOLD_DECIMALS) if np.isfinite(value) else None)
             values[method][metric] = column
     return values
 
@@ -189,12 +170,12 @@ def _model_vs_best_baseline(folds, n_folds):
     verdict = "beats" if wins >= min_wins and gap_mean > gap_std else "comparable"
     return {
         "best_baseline": best,
-        "best_baseline_mean_mae": mean_mae[best],
+        "best_baseline_mean_mae": round(mean_mae[best], SUMMARY_DECIMALS),
         "mae_wins": wins,
         "folds": int(n_folds),
         "min_wins": min_wins,
-        "gap_mean": gap_mean,
-        "gap_std": gap_std,
+        "gap_mean": round(gap_mean, SUMMARY_DECIMALS),
+        "gap_std": round(gap_std, SUMMARY_DECIMALS),
         "verdict": verdict,
     }
 
